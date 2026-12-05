@@ -42,6 +42,7 @@ final class Decision
      * @param array $context see rewrite()
      * @param callable|null $stored function (string $url): string|false, the page URL Matomo would store
      *                              for a "url" parameter (PageUrl::excludeQueryParametersFromUrl())
+     * @param string|null $view Matomo's reading of $raw, if already available from the click ID check
      * @return array|null null to leave the request unchanged, otherwise ['url' => URL to set,
      *                    'view' => Matomo's reading of it, 'clickId' => rule click ID, 'parameters' => appended names]
      */
@@ -54,12 +55,13 @@ final class Decision
         ?bool $consent,
         ParameterNames $names,
         array $context = [],
-        ?callable $stored = null
+        ?callable $stored = null,
+        ?string $view = null
     ): ?array {
         if ($raw === '') {
             return null;
         }
-        $view = $read($raw);
+        $view = $view ?? $read($raw);
         if (!is_string($view)) {
             return null;
         }
