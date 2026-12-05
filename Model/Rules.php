@@ -18,7 +18,11 @@ final class Rules
 {
     public const MAX_RULES = 20;
     public const MAX_TEXT_LENGTH = 10000;
-    public const MAX_CAMPAIGN_LENGTH = 200;
+    /**
+     * Longest campaign name, counted as it is appended to the page URL (rawurlencode): Matomo cuts page
+     * URLs to [Tracker] page_maximum_length (1024 by default), so the appended part has to stay short.
+     */
+    public const MAX_ENCODED_CAMPAIGN_LENGTH = 200;
 
     /**
      * Default rules in Google's order of precedence (gclid, then wbraid, then gbraid), then Microsoft
@@ -164,7 +168,7 @@ final class Rules
         }
         if (
             $campaign === ''
-            || mb_strlen($campaign, 'UTF-8') > self::MAX_CAMPAIGN_LENGTH
+            || strlen(rawurlencode($campaign)) > self::MAX_ENCODED_CAMPAIGN_LENGTH
             || preg_match('/[,;]|\p{Cc}/u', $campaign)
         ) {
             throw new RuleError($number, RuleError::CAMPAIGN_INVALID);

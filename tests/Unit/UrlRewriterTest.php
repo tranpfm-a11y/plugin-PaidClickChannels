@@ -113,6 +113,21 @@ class UrlRewriterTest extends TestCase
         $this->assertSame('https://x.test/?gclid=1', UrlRewriter::append('https://x.test/?gclid=1', []));
     }
 
+    public function testInternalReferrer()
+    {
+        $url = 'https://www.shop.test/next?gclid=1';
+        $this->assertTrue(UrlRewriter::isInternalReferrer($url, 'https://www.shop.test/landing?gclid=1', []));
+        $this->assertTrue(UrlRewriter::isInternalReferrer($url, 'http://SHOP.test', []));
+        $this->assertTrue(UrlRewriter::isInternalReferrer('/next?gclid=1', 'https://shop.test/', ['www.shop.test']));
+        $this->assertTrue(UrlRewriter::isInternalReferrer($url, 'https://pay.shop.test/', ['www.shop.test', 'pay.shop.test']));
+        $this->assertFalse(UrlRewriter::isInternalReferrer($url, 'https://www.google.com/', ['www.shop.test']));
+        $this->assertFalse(UrlRewriter::isInternalReferrer($url, '', ['www.shop.test']));
+        $this->assertFalse(UrlRewriter::isInternalReferrer($url, '/relative', ['www.shop.test']));
+        $this->assertFalse(UrlRewriter::isInternalReferrer($url, 'https://sub.shop.test/', ['www.shop.test']));
+        $this->assertFalse(UrlRewriter::isInternalReferrer('/next?gclid=1', 'https://shop.test/', []));
+        $this->assertFalse(UrlRewriter::isInternalReferrer($url, 'https://shop.test.example/', ['', null, 'shop.test']));
+    }
+
     public function testCampaignParameterDetection()
     {
         $known = ['utm_campaign', 'mtm_kwd'];

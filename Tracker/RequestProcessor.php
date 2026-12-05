@@ -10,11 +10,13 @@
 namespace Piwik\Plugins\PaidClickChannels\Tracker;
 
 use Piwik\Common;
+use Piwik\Config;
 use Piwik\Plugins\PaidClickChannels\Model\Decision;
 use Piwik\Plugins\PaidClickChannels\Model\ParameterNames;
 use Piwik\Plugins\PaidClickChannels\Model\UrlRewriter;
 use Piwik\Plugins\PaidClickChannels\PaidClickChannels;
 use Piwik\Tracker\Cache;
+use Piwik\Tracker\PageUrl;
 use Piwik\Tracker\Request;
 
 /**
@@ -23,7 +25,12 @@ use Piwik\Tracker\Request;
  * core and Marketing Campaigns Reporting detect the campaign as if the ad had sent the parameters, and
  * new visits, masking, consent and URL clean-up stay Matomo's own logic.
  *
+ * Decides on Matomo's own reading of the URL (Model/Decision::complete()) and keeps the change only if
+ * Matomo reads the completed URL as its former reading plus the appended parameters.
+ *
  * Holds no state between requests. The click ID is only checked, never stored, removed or changed.
+ * Besides getParams(), getParam() and setParam() it uses Request::getRawParams() and getIdSiteIfExists(),
+ * which Matomo core uses itself but does not mark as API: check them after Matomo updates.
  */
 class RequestProcessor extends \Piwik\Tracker\RequestProcessor
 {
@@ -31,33 +38,68 @@ class RequestProcessor extends \Piwik\Tracker\RequestProcessor
 
     public function manipulateRequest(Request $request)
     {
-        // Raw value: getParam('url') would return an HTML-encoded copy.
+        // The URL as sent (core may have filled it from the Referer header). getParam('url') returns an
+        // HTML-encoded copy, so it is only used to read the URL the way Matomo reads it.
         $params = $request->getParams();
-        $url = isset($params['url']) ? $params['url'] : null;
-        if (!is_string($url) || $url === '' || strlen($url) > UrlRewriter::MAX_URL_LENGTH) {
+        $raw = isset($params['url']) ? $params['url'] : null;
+        if (!is_string($raw) || $raw === '') {
             return;
         }
+        $url = $raw;
         try {
-            $idSite = (int) $request->getIdSiteIfExists();
-            $attributes = $idSite > 0 ? Cache::getCacheWebsiteAttributes($idSite) : [];
-        } catch (\Exception $e) {
-            return;
+            $completed = $this->completedUrl($request, $raw);
+            if ($completed !== null) {
+                $url = $completed;
+            }
+        } catch (\Throwable $e) {
+            // Tracking never fails because of this plugin. The message is left out, it could quote the URL.
+            Common::printDebug('PaidClickChannels: page URL left unchanged after an error.');
         }
-        $config = isset($attributes[PaidClickChannels::CACHE_KEY]) ? $attributes[PaidClickChannels::CACHE_KEY] : null;
-        if (!is_array($config) || empty($config['enabled']) || empty($config['rules']) || !UrlRewriter::mentionsClickId($url, $config['rules'])) {
-            return;
+        // Reading a URL the way Matomo does goes through the request, so the parameter is set at the end.
+        $params = $request->getParams();
+        if (!isset($params['url']) || $params['url'] !== $url) {
+            $request->setParam('url', $url);
         }
-        $masked = self::isMasked($idSite);
-        // Request::hasConsent() exists from Matomo 6.1 on. Before, consent cannot unlock masked values.
-        $consent = $masked && method_exists($request, 'hasConsent') ? (bool) $request->hasConsent() : null;
+    }
 
-        $result = Decision::rewrite($url, $config, $request->getRawParams(), $masked, $consent, ParameterNames::fromMatomo());
+    private function completedUrl(Request $request, string $raw): ?string
+    {
+        $idSite = (int) $request->getIdSiteIfExists();
+        if ($idSite <= 0) {
+            return null;
+        }
+        $attributes = Cache::getCacheWebsiteAttributes($idSite);
+        $config = isset($attributes[PaidClickChannels::CACHE_KEY]) ? $attributes[PaidClickChannels::CACHE_KEY] : null;
+        if (!is_array($config) || empty($config['enabled']) || empty($config['rules']) || !is_array($config['rules'])) {
+            return null;
+        }
+        // Matomo's reading of a page URL, as Referrers and Marketing Campaigns Reporting read it.
+        $read = function (string $url) use ($request): string {
+            $request->setParam('url', $url);
+            return PageUrl::cleanupUrl($request->getParam('url'));
+        };
+        // Cheap test first: requests without a click ID cost nothing more.
+        if (!UrlRewriter::mentionsClickId($read($raw), $config['rules'])) {
+            return null;
+        }
+
+        $masked = self::isMasked($idSite);
+        // Request::measuresConsentAwareAnalytics() and hasConsent() exist from Matomo 6.1 on.
+        $consentAware = method_exists($request, 'measuresConsentAwareAnalytics') && (bool) $request->measuresConsentAwareAnalytics();
+        $consent = ($masked || $consentAware) && method_exists($request, 'hasConsent') ? (bool) $request->hasConsent() : null;
+
+        $result = Decision::complete($raw, $read, $config, $request->getRawParams(), $masked, $consent, ParameterNames::fromMatomo(), [
+            'consentAware' => $consentAware,
+            'referrer' => Common::unsanitizeInputValue($request->getParam('urlref')),
+            'siteHosts' => isset($attributes['hosts']) && is_array($attributes['hosts']) ? $attributes['hosts'] : [],
+            'maxLength' => self::pageMaximumLength(),
+        ]);
         if ($result === null) {
             Common::printDebug('PaidClickChannels: page URL left unchanged.');
-            return;
+            return null;
         }
-        $request->setParam('url', $result['url']);
         Common::printDebug('PaidClickChannels: rule "' . $result['clickId'] . '" appended ' . implode(', ', $result['parameters']) . '.');
+        return $result['url'];
     }
 
     private static function isMasked(int $idSite): bool
@@ -66,5 +108,15 @@ class RequestProcessor extends \Piwik\Tracker\RequestProcessor
             return false;
         }
         return (bool) call_user_func([self::MASKING_SETTING, 'isEnabled'], $idSite);
+    }
+
+    /**
+     * [Tracker] page_maximum_length: PageUrl::cleanupString() cuts page URLs to this length.
+     */
+    private static function pageMaximumLength(): int
+    {
+        $tracker = Config::getInstance()->Tracker;
+        $length = isset($tracker['page_maximum_length']) ? (int) $tracker['page_maximum_length'] : 0;
+        return $length > 0 ? $length : UrlRewriter::DEFAULT_MAX_URL_LENGTH;
     }
 }

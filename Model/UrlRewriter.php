@@ -10,13 +10,14 @@
 namespace Piwik\Plugins\PaidClickChannels\Model;
 
 /**
- * Finds click IDs and campaign parameters in a page URL and appends parameters. Works on the raw URL
- * string, so the click ID, all other parameters and the fragment stay byte for byte as they were.
+ * Finds click IDs and campaign parameters in a page URL and appends parameters. Works on URL strings
+ * byte for byte, so the click ID, all other parameters and the fragment stay as they were.
  * Plain PHP without Matomo classes.
  */
 final class UrlRewriter
 {
-    public const MAX_URL_LENGTH = 8192;
+    /** Default of [Tracker] page_maximum_length: Matomo cuts page URLs to this length before reading them. */
+    public const DEFAULT_MAX_URL_LENGTH = 1024;
     public const MAX_CLICK_ID_LENGTH = 512;
 
     /**
@@ -204,6 +205,31 @@ final class UrlRewriter
     }
 
     /**
+     * True if the referrer is a page of the same website: its host is the host of the page URL or one of
+     * the hosts of the website's URLs (main URL and aliases), compared like Matomo compares hosts (lower
+     * case, without a leading "www."). A request reached from the own website is a page change within a
+     * visit, not the arrival from an ad, even if the page URL still carries a click ID.
+     *
+     * @param string[] $siteHosts hosts of the website's URLs (tracker cache entry "hosts")
+     */
+    public static function isInternalReferrer(string $url, string $referrer, array $siteHosts): bool
+    {
+        $referrerHost = self::hostOf($referrer);
+        if ($referrerHost === null) {
+            return false;
+        }
+        if ($referrerHost === self::hostOf($url)) {
+            return true;
+        }
+        foreach ($siteHosts as $host) {
+            if (is_string($host) && $host !== '' && self::canonicalHost($host) === $referrerHost) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
      * Appends name=value pairs (encoded with rawurlencode) to the query, before "#". A URL without
      * query parameters whose fragment carries the click ID gets them at the end of the fragment instead:
      * Matomo removes excluded parameters from a fragment only when the query is empty, so a new query
@@ -236,5 +262,20 @@ final class UrlRewriter
             return $existing . implode('&', $encoded);
         }
         return $existing . '&' . implode('&', $encoded);
+    }
+
+    private static function hostOf(string $url): ?string
+    {
+        if ($url === '') {
+            return null;
+        }
+        $host = @parse_url($url, PHP_URL_HOST);
+        return is_string($host) && $host !== '' ? self::canonicalHost($host) : null;
+    }
+
+    private static function canonicalHost(string $host): string
+    {
+        $host = mb_strtolower($host, 'UTF-8');
+        return strpos($host, 'www.') === 0 ? (string) substr($host, 4) : $host;
     }
 }
