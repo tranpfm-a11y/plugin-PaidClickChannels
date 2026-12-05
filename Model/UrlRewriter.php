@@ -188,6 +188,36 @@ final class UrlRewriter
     }
 
     /**
+     * True if one of the known campaign parameters carries a value anywhere in the URL, searched the way
+     * the JavaScript tracker searches for campaign parameters (js/piwik.js, getUrlParameter(): "name=value"
+     * after "?", "&" or "#" in the whole URL including the fragment, the value up to the next "&" or "#"),
+     * in any case. Unlike Matomo core and Marketing Campaigns Reporting this also finds parameters in a
+     * hashbang route ("#!/offer?utm_campaign=x"), in a hash route without a leading "/"
+     * ("#offer?utm_campaign=x") and after a second "?" ("?id=5?utm_campaign=x"), where the tracker
+     * stores them as the campaign of its attribution cookie.
+     *
+     * @param string[] $known
+     */
+    public static function mentionsCampaignParameter(string $url, array $known): bool
+    {
+        $names = [];
+        foreach ($known as $name) {
+            if (is_string($name) && $name !== '') {
+                $names[] = preg_quote($name, '/');
+            }
+        }
+        if (!$names || !preg_match_all('/[?&#](?:' . implode('|', $names) . ')=([^&#]*)/i', $url, $matches)) {
+            return false;
+        }
+        foreach ($matches[1] as $value) {
+            if (trim(urldecode($value)) !== '') {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
      * True if the URL asks Matomo to ignore the referrer (ignore_referrer=1 or ignore_referer=1).
      *
      * @param array<int, array<string, mixed>> $maps
@@ -234,6 +264,8 @@ final class UrlRewriter
      * query parameters whose fragment carries the click ID gets them at the end of the fragment instead:
      * Matomo removes excluded parameters from a fragment only when the query is empty, so a new query
      * would keep a click ID in the fragment of the stored URL on websites that keep URL fragments.
+     * "Empty" as in PageUrl::excludeQueryParametersFromUrl(), which tests the query with PHP's empty():
+     * no query, "?" and also "?0".
      *
      * @param array<int, array{0: string, 1: string}> $pairs
      */
@@ -247,7 +279,7 @@ final class UrlRewriter
             return $url;
         }
         list($base, $query, $fragment) = self::split($url);
-        if (($query === null || $query === '') && $fragment !== null) {
+        if (($query === null || $query === '' || $query === '0') && $fragment !== null) {
             $fragment = self::join($fragment, $encoded);
         } else {
             $query = self::join((string) $query, $encoded);

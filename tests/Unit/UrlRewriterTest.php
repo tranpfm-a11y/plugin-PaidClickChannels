@@ -97,6 +97,11 @@ class UrlRewriterTest extends TestCase
             'empty query' => ['https://x.test/p?', 'https://x.test/p?' . self::ADDED],
             'no query, no fragment' => ['https://x.test/p', 'https://x.test/p?' . self::ADDED],
             'click ID only in fragment' => ['https://x.test/#gclid=1', 'https://x.test/#gclid=1&' . self::ADDED],
+            'empty query, click ID in fragment' => ['https://x.test/p?#gclid=1', 'https://x.test/p?#gclid=1&' . self::ADDED],
+            // Matomo tests the query with PHP's empty(), which is true for "0" as well.
+            'query "0", click ID in fragment' => ['https://x.test/p?0#gclid=1', 'https://x.test/p?0#gclid=1&' . self::ADDED],
+            'query "0" without fragment' => ['https://x.test/p?0', 'https://x.test/p?0&' . self::ADDED],
+            'query "00" is not empty' => ['https://x.test/p?00#gclid=1', 'https://x.test/p?00&' . self::ADDED . '#gclid=1'],
             'fragment route' => ['https://x.test/#/lp?gclid=1', 'https://x.test/#/lp?gclid=1&' . self::ADDED],
             'fragment ending in ?' => ['https://x.test/#/lp?', 'https://x.test/#/lp?' . self::ADDED],
             'query plus fragment with click ID' => ['https://x.test/?a=1#/lp?gclid=1', 'https://x.test/?a=1&' . self::ADDED . '#/lp?gclid=1'],
@@ -137,5 +142,45 @@ class UrlRewriterTest extends TestCase
         $this->assertFalse(UrlRewriter::hasCampaignParameter([['utm_campaign' => false]], $known));
         $this->assertFalse(UrlRewriter::hasCampaignParameter([['utm_campaign' => ['x']]], $known));
         $this->assertFalse(UrlRewriter::hasCampaignParameter([['gclid' => 'x']], $known));
+    }
+
+    /**
+     * The JavaScript tracker searches "[?&#]name=value" in the whole URL (js/piwik.js, getUrlParameter()),
+     * so it also reads campaign parameters in a hashbang route and after a second "?".
+     */
+    public function testMentionsCampaignParameterSearchesLikeTheJavaScriptTracker()
+    {
+        $known = ['utm_campaign', 'mtm_kwd'];
+        foreach ([
+            'https://x.test/?gclid=1#!/offer?utm_campaign=hashbang',
+            'https://x.test/#!/offer?utm_campaign=hashbang&gclid=1',
+            'https://x.test/?gclid=1#offer?utm_campaign=x',
+            'https://x.test/?gclid=1#/offer?utm_campaign=x',
+            'https://x.test/p?x=1?utm_campaign=second&gclid=1',
+            'https://x.test/p??utm_campaign=x&gclid=1',
+            'https://x.test/p?gclid=1&UTM_CAMPAIGN=x',
+            'https://x.test/p#a=1#utm_campaign=x',
+            'https://x.test/p?utm_campaign=&mtm_kwd=0',
+            'https://x.test/p?gclid=1&utm_campaign=%20x',
+        ] as $url) {
+            $this->assertTrue(UrlRewriter::mentionsCampaignParameter($url, $known), $url);
+        }
+        foreach ([
+            'https://x.test/p?gclid=1',
+            'https://x.test/p?gclid=1&utm_campaign=',
+            'https://x.test/p?gclid=1#!/offer?utm_campaign=%20',
+            'https://x.test/p?gclid=1&utm_campaign=+',
+            'https://x.test/p?gclid=1&xutm_campaign=x',
+            'https://x.test/p?gclid=1&utm_campaign[]=x',
+            'https://x.test/p?x=1?utm%5Fcampaign=x',
+            'https://x.test/utm_campaign=x/p?gclid=1',
+            'utm_campaign=x',
+        ] as $url) {
+            $this->assertFalse(UrlRewriter::mentionsCampaignParameter($url, $known), $url);
+        }
+        $this->assertFalse(UrlRewriter::mentionsCampaignParameter('https://x.test/?utm_campaign=x', []));
+        // Names are literal text, not patterns.
+        $this->assertFalse(UrlRewriter::mentionsCampaignParameter('https://x.test/?utmXcampaign=x', ['utm.campaign']));
+        $this->assertTrue(UrlRewriter::mentionsCampaignParameter('https://x.test/?utm.campaign=x', ['utm.campaign']));
     }
 }

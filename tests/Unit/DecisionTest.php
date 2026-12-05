@@ -50,7 +50,8 @@ class DecisionTest extends TestCase
     }
 
     /**
-     * Decision::complete() with a reader that reads URLs like Matomo 5.14 and 6.0 (see matomoReads()).
+     * Decision::complete() with a reader that reads URLs like Matomo 5.14 and 6.0 (see matomoReads())
+     * and, with the option 'stored', a function for the page URL Matomo would store.
      */
     private static function complete(string $raw, array $options = []): ?array
     {
@@ -65,8 +66,57 @@ class DecisionTest extends TestCase
             false,
             null,
             self::names(!empty($options['mcr'])),
-            isset($options['context']) ? $options['context'] : []
+            isset($options['context']) ? $options['context'] : [],
+            isset($options['stored']) ? $options['stored'] : null
         );
+    }
+
+    /**
+     * Test copy of PageUrl::excludeQueryParametersFromUrl() in Matomo 5.14.3 and 6.0.0 for the URLs of
+     * these tests (absolute, no arrays, no characters that Matomo escapes): Matomo's reading of the URL,
+     * the fragment dropped unless the website keeps URL fragments, then the excluded parameters removed
+     * from the query or, if the query is empty in the sense of PHP's empty() ("" or "0"), from the
+     * fragment. UrlHelper::getArrayFromQueryString() drops parameters named "" or "0" on the way. The
+     * plugin itself calls Matomo's own function; the end-to-end tests check the real behaviour.
+     *
+     * @return string|false
+     */
+    private static function matomoStores(string $url, bool $keepFragments = true)
+    {
+        $parsed = @parse_url(self::matomoReads($url));
+        if (!is_array($parsed) || empty($parsed['scheme']) || empty($parsed['host'])) {
+            return false;
+        }
+        $parsed['host'] = mb_strtolower($parsed['host']);
+        if (!empty($parsed['fragment'])) {
+            $parsed['fragment'] = $keepFragments ? preg_replace('/#$/', '', $parsed['fragment']) : '';
+        }
+        $excluded = array_merge(
+            ['ignore_referrer', 'ignore_referer', 'gclid', 'fbclid', 'msclkid', 'wbraid', 'gbraid', 'jsessionid'],
+            ParameterNames::CORE_DEFAULTS['name'],
+            ParameterNames::CORE_DEFAULTS['keyword']
+        );
+        $part = empty($parsed['query']) ? 'fragment' : 'query';
+        if (!empty($parsed[$part])) {
+            $values = [];
+            foreach (explode('&', $parsed[$part]) as $pair) {
+                $equals = strpos($pair, '=');
+                $name = $equals === false ? $pair : substr($pair, 0, $equals);
+                if (!empty($name)) {
+                    $values[$name] = $equals === false ? false : substr($pair, $equals + 1);
+                }
+            }
+            $kept = [];
+            foreach ($values as $name => $value) {
+                if (!in_array(strtolower((string) $name), $excluded, true)) {
+                    $kept[] = $value === false ? $name : $name . '=' . $value;
+                }
+            }
+            $parsed[$part] = implode('&', $kept);
+        }
+        return $parsed['scheme'] . '://' . $parsed['host'] . (isset($parsed['path']) ? $parsed['path'] : '')
+            . (!empty($parsed['query']) ? '?' . $parsed['query'] : '')
+            . (!empty($parsed['fragment']) ? '#' . $parsed['fragment'] : '');
     }
 
     /**
@@ -161,6 +211,14 @@ class DecisionTest extends TestCase
             'upper-case parameter name' => [self::LP . '?gclid=A1&UTM_CAMPAIGN=winter', false],
             'campaign parameter in the fragment' => [self::LP . '?gclid=A1#/offer?utm_campaign=winter', false],
             'both in the fragment' => [self::LP . '#gclid=A1&mtm_campaign=winter', false],
+            // Only the JavaScript tracker reads these (review 05.12.2026, S2).
+            'hashbang route' => [self::LP . '?gclid=A1#!/offer?utm_campaign=hashbang', false],
+            'click ID and campaign in a hashbang route' => [self::LP . '#!/offer?utm_campaign=hashbang&gclid=A1', false],
+            'hash route without leading slash' => [self::LP . '?gclid=A1#offer?utm_campaign=x', false],
+            'second question mark' => [self::LP . '?x=1?utm_campaign=second&gclid=A1', false],
+            'second question mark, utm_source only' => [self::LP . '?id=5?utm_source=google&gclid=A1', false],
+            'second question mark, utm_content with MCR' => [self::LP . '?id=5?utm_content=banner&gclid=A1', true],
+            'second hash' => [self::LP . '?gclid=A1#top#utm_campaign=x', false],
             'already completed URL' => [self::LP . '?gclid=A1&mtm_campaign=' . self::GOOGLE . '&mtm_kwd=gclid', false],
         ];
     }
@@ -171,14 +229,37 @@ class DecisionTest extends TestCase
         $this->assertNotNull(self::decide(self::LP . '?gclid=A1&utm_campaign=%20'));
         // Matomo ignores an array campaign value, so it does not count either.
         $this->assertNotNull(self::decide(self::LP . '?gclid=A1&utm_campaign[]=x'));
+        // Also in a hashbang route.
+        $this->assertNotNull(self::decide(self::LP . '?gclid=A1#!/offer?utm_campaign='));
+    }
+
+    public function testHashbangRouteOrSecondQuestionMarkWithoutCampaignParametersIsCompleted()
+    {
+        $this->assertSame(
+            self::LP . '?gclid=A1&mtm_campaign=' . self::GOOGLE . '&mtm_kwd=gclid#!/offer?x=1',
+            self::decide(self::LP . '?gclid=A1#!/offer?x=1')['url']
+        );
+        $this->assertSame(
+            self::LP . '?x=1?y=2&gclid=A1&mtm_campaign=' . self::GOOGLE . '&mtm_kwd=gclid',
+            self::decide(self::LP . '?x=1?y=2&gclid=A1')['url']
+        );
+        // An encoded parameter name is no campaign parameter for Matomo or its JavaScript tracker.
+        $this->assertNotNull(self::decide(self::LP . '?x=1?utm%5Fcampaign=y&gclid=A1'));
     }
 
     public function testCampaignNameSentAsTrackingParameterWins()
     {
         $this->assertNull(self::decide(self::LP . '?gclid=A1', ['tracking' => ['pk_campaign' => 'image-tracking']]));
         $this->assertNull(self::decide(self::LP . '?gclid=A1', ['tracking' => ['utm_source' => 'newsletter']]));
-        // Matomo core reads only campaign names from tracking parameters, a keyword alone sets no campaign.
+        // Matomo core takes any value that is not empty, also spaces (review 05.12.2026, K2). An array is
+        // no campaign name for Matomo, the plugin still leaves the request alone.
+        $this->assertNull(self::decide(self::LP . '?gclid=A1', ['tracking' => ['pk_campaign' => ' ']]));
+        $this->assertNull(self::decide(self::LP . '?gclid=A1', ['tracking' => ['mtm_campaign' => "\t"]]));
+        $this->assertNull(self::decide(self::LP . '?gclid=A1', ['tracking' => ['pk_campaign' => ['x']]]));
+        // Matomo core reads only campaign names from tracking parameters, a keyword alone sets no campaign,
+        // and neither does an empty value or "0" (PHP empty()).
         $this->assertNotNull(self::decide(self::LP . '?gclid=A1', ['tracking' => ['pk_kwd' => 'x', 'pk_campaign' => '']]));
+        $this->assertNotNull(self::decide(self::LP . '?gclid=A1', ['tracking' => ['pk_campaign' => '0']]));
     }
 
     public function testIgnoreReferrerLeavesTheVisitDirect()
@@ -295,6 +376,11 @@ class DecisionTest extends TestCase
         $this->assertSame(
             'https://www.example.test/?#gclid=G1&mtm_campaign=' . self::GOOGLE . '&mtm_kwd=gclid',
             self::decide('https://www.example.test/?#gclid=G1')['url']
+        );
+        // Matomo treats the query "0" as empty (PHP empty()) and then cleans the fragment.
+        $this->assertSame(
+            'https://www.example.test/?0#gclid=G1&mtm_campaign=' . self::GOOGLE . '&mtm_kwd=gclid',
+            self::decide('https://www.example.test/?0#gclid=G1')['url']
         );
         // With query parameters the campaign goes into the query, the fragment stays unchanged.
         $this->assertSame(
@@ -441,5 +527,67 @@ class DecisionTest extends TestCase
         $this->assertNotNull(self::decide($url, ['context' => ['consentAware' => true], 'consent' => true]));
         $this->assertNotNull(self::decide($url, ['context' => ['consentAware' => false], 'consent' => false]));
         $this->assertNotNull(self::decide($url, ['masked' => true, 'context' => ['consentAware' => true], 'consent' => true]));
+    }
+
+    /**
+     * Query "0" with the click ID in the fragment on a website that keeps URL fragments (review
+     * 05.12.2026, S1): Matomo cleans the fragment only while the query is empty in the sense of PHP's
+     * empty(), and "0" is empty. The plugin appends to the fragment there, so Matomo stores the same
+     * page URL as without the plugin, without the click ID.
+     */
+    public function testQueryZeroWithClickIdInTheFragmentKeepsTheStoredUrl()
+    {
+        $added = '&mtm_campaign=' . self::GOOGLE . '&mtm_kwd=gclid';
+        $raw = self::LP . '?0#gclid=G1';
+        $result = self::complete($raw, ['stored' => function (string $url) {
+            return self::matomoStores($url);
+        }]);
+        $this->assertSame($raw . $added, $result['url']);
+        $this->assertSame(self::LP, self::matomoStores($raw));
+        $this->assertSame(self::LP, self::matomoStores($result['url']));
+        // Appended to the query instead, Matomo would clean only the query and store the click ID.
+        $this->assertSame(self::LP . '#gclid=G1', self::matomoStores(self::LP . '?0' . $added . '#gclid=G1'));
+        // Without kept fragments Matomo drops the fragment anyway.
+        $this->assertSame(self::LP, self::matomoStores($result['url'], false));
+        // "?00" is no empty query: Matomo itself keeps the click ID in the fragment, with and without the
+        // plugin, and the plugin changes nothing about that.
+        $raw = self::LP . '?00#gclid=G1';
+        $result = self::complete($raw, ['stored' => function (string $url) {
+            return self::matomoStores($url);
+        }]);
+        $this->assertSame(self::LP . '?00' . $added . '#gclid=G1', $result['url']);
+        $this->assertSame(self::LP . '?00#gclid=G1', self::matomoStores($raw));
+        $this->assertSame(self::matomoStores($raw), self::matomoStores($result['url']));
+    }
+
+    /**
+     * The general safety net behind S1: whatever the reason, a change that would make Matomo store
+     * another page URL than without the plugin is dropped.
+     */
+    public function testChangeIsDroppedIfMatomoWouldStoreAnotherPageUrl()
+    {
+        $raw = self::LP . '?gclid=G1';
+        $seen = [];
+        $result = self::complete($raw, ['stored' => function (string $url) use (&$seen) {
+            $seen[] = $url;
+            return self::matomoStores($url);
+        }]);
+        $this->assertNotNull($result);
+        $this->assertSame([$raw, $result['url']], $seen);
+        foreach ([self::LP . '?gclid=G1&x=1#/lp', self::LP . '#gclid=G1', self::LP . '?ref=1#/lp?gclid=G1', self::LP . ';jsessionid=abc?gclid=G1'] as $url) {
+            $this->assertNotNull(self::complete($url, ['stored' => function (string $url) {
+                return self::matomoStores($url);
+            }]), $url);
+        }
+        // A function that stores every URL differently stands for any deviation Matomo might have.
+        $this->assertNull(self::complete($raw, ['stored' => function (string $url) {
+            return $url;
+        }]));
+        // A URL Matomo cannot store is not changed either.
+        $this->assertNull(self::complete($raw, ['stored' => function (string $url) {
+            return false;
+        }]));
+        // Without the function (as in the other tests) only Matomo's reading is checked.
+        $this->assertNotNull(self::complete($raw));
     }
 }

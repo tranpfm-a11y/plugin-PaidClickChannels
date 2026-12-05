@@ -26,7 +26,8 @@ use Piwik\Tracker\Request;
  * new visits, masking, consent and URL clean-up stay Matomo's own logic.
  *
  * Decides on Matomo's own reading of the URL (Model/Decision::complete()) and keeps the change only if
- * Matomo reads the completed URL as its former reading plus the appended parameters.
+ * Matomo reads the completed URL as its former reading plus the appended parameters and stores it as
+ * the same page URL as the URL as sent (PageUrl::excludeQueryParametersFromUrl()).
  *
  * Holds no state between requests. The click ID is only checked, never stored, removed or changed.
  * Besides getParams(), getParam() and setParam() it uses Request::getRawParams() and getIdSiteIfExists(),
@@ -78,7 +79,12 @@ class RequestProcessor extends \Piwik\Tracker\RequestProcessor
             $request->setParam('url', $url);
             return PageUrl::cleanupUrl($request->getParam('url'));
         };
-        // Cheap test first: requests without a click ID cost nothing more.
+        // The page URL Matomo stores for a "url" parameter (log_action, also log_conversion.url).
+        $stored = function (string $url) use ($request, $idSite) {
+            $request->setParam('url', $url);
+            return PageUrl::excludeQueryParametersFromUrl($request->getParam('url'), $idSite);
+        };
+        // Cheap test first: a request without a click ID costs one reading of its URL.
         if (!UrlRewriter::mentionsClickId($read($raw), $config['rules'])) {
             return null;
         }
@@ -93,7 +99,7 @@ class RequestProcessor extends \Piwik\Tracker\RequestProcessor
             'referrer' => Common::unsanitizeInputValue($request->getParam('urlref')),
             'siteHosts' => isset($attributes['hosts']) && is_array($attributes['hosts']) ? $attributes['hosts'] : [],
             'maxLength' => self::pageMaximumLength(),
-        ]);
+        ], $stored);
         if ($result === null) {
             Common::printDebug('PaidClickChannels: page URL left unchanged.');
             return null;
