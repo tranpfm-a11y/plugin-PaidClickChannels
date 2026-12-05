@@ -1,0 +1,56 @@
+{% autoescape 'html' %}
+<div data-paid-click-channels="summary">
+<p>{{ 'PaidClickChannels_WidgetIntro'|translate }}</p>
+{% if status.warnings %}
+<ul style="list-style:disc;margin:0 0 1em 1.5em">
+    {% for warning in status.warnings %}<li style="list-style:disc" data-warning="{{ warning.code }}">{{ warning.message }}</li>{% endfor %}
+</ul>
+{% endif %}
+<div class="dataTableWrapper" style="overflow-x:auto">
+<table class="dataTable" data-paid-click-channels="table">
+    <thead><tr>
+        <th scope="col">{{ 'PaidClickChannels_CampaignName'|translate }}</th>
+        <th scope="col">{{ 'PaidClickChannels_ClickId'|translate }}</th>
+        <th scope="col">{{ 'PaidClickChannels_Platform'|translate }}</th>
+        <th scope="col">{{ 'PaidClickChannels_Visits'|translate }}</th>
+        <th scope="col">{{ 'PaidClickChannels_Share'|translate }}</th>
+        <th scope="col">{{ 'PaidClickChannels_Conversions'|translate }}</th>
+        <th scope="col">{{ 'PaidClickChannels_Revenue'|translate }} ({{ summary.currency }})</th>
+    </tr></thead>
+    <tbody>
+    {% for row in summary.rows %}
+        <tr data-row="campaign">
+            <td>{{ row.campaignName }}</td><td></td><td>{{ row.platform }}</td>
+            <td>{{ row.visits|number }}</td>
+            <td>{% if row.share is not null %}{{ (row.share * 100)|number(1, 1) }} %{% endif %}</td>
+            <td>{{ row.conversions|number }}</td>
+            <td>{{ row.revenue|number(2, 2) }}</td>
+        </tr>
+        {% for sub in row.clickIds %}
+        <tr data-row="clickId">
+            <td></td><td>{{ sub.clickId }}</td><td>{{ sub.platform }}</td>
+            <td>{{ sub.visits|number }}</td>
+            <td>{% if sub.share is not null %}{{ (sub.share * 100)|number(1, 1) }} %{% endif %}</td>
+            <td>{{ sub.conversions|number }}</td>
+            <td>{{ sub.revenue|number(2, 2) }}</td>
+        </tr>
+        {% endfor %}
+    {% else %}
+        <tr><td colspan="7">{{ 'PaidClickChannels_NoRules'|translate }}</td></tr>
+    {% endfor %}
+        <tr data-row="total">
+            <td><strong>{{ 'PaidClickChannels_Total'|translate }}</strong></td><td></td><td></td>
+            <td>{{ summary.total.visits|number }}</td>
+            <td>{% if summary.total.share is not null %}{{ (summary.total.share * 100)|number(1, 1) }} %{% endif %}</td>
+            <td>{{ summary.total.conversions|number }}</td>
+            <td>{{ summary.total.revenue|number(2, 2) }}</td>
+        </tr>
+    </tbody>
+</table>
+</div>
+<p>{{ 'PaidClickChannels_CampaignVisits'|translate(summary.campaignVisits|number) }}</p>
+<p>{{ 'PaidClickChannels_FixHint'|translate }}</p>
+<p>{{ 'PaidClickChannels_CheckNamesHint'|translate }}
+    <a href="https://github.com/tranpfm-a11y/plugin-CampaignNameCheck#readme" target="_blank" rel="noreferrer noopener">Campaign Name Check</a></p>
+</div>
+{% endautoescape %}

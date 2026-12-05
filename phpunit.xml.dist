@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Unit tests of the Matomo-independent classes in Model/. Run: phpunit -c phpunit.xml.dist (PHPUnit 10, PHP 8.1+) -->
+<phpunit bootstrap="tests/bootstrap.php" cacheResult="false" colors="true">
+    <testsuites><testsuite name="PaidClickChannels"><directory>tests/Unit</directory></testsuite></testsuites>
+</phpunit>

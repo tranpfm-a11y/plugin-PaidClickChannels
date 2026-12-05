@@ -1,0 +1,126 @@
+<?php
+
+/**
+ * PaidClickChannels - Matomo plugin
+ *
+ * @link https://nam-tran.de/matomo-experte/
+ * @license http://www.gnu.org/licenses/gpl-3.0.html GPL v3 or later
+ */
+
+namespace Piwik\Plugins\PaidClickChannels\tests\Unit;
+
+use PHPUnit\Framework\TestCase;
+use Piwik\Plugins\PaidClickChannels\Model\Rules;
+use Piwik\Plugins\PaidClickChannels\Model\UrlRewriter;
+
+/**
+ * @group PaidClickChannels
+ * @group Plugins
+ */
+class UrlRewriterTest extends TestCase
+{
+    private const PAIRS = [['mtm_campaign', '(a b)'], ['mtm_kwd', 'gclid']];
+    private const ADDED = 'mtm_campaign=%28a%20b%29&mtm_kwd=gclid';
+
+    public function testSplitKeepsEveryByte()
+    {
+        $this->assertSame(['https://x.test/p', 'a=1&b=%20', 'f?x=1#y'], UrlRewriter::split('https://x.test/p?a=1&b=%20#f?x=1#y'));
+        $this->assertSame(['https://x.test/p', null, null], UrlRewriter::split('https://x.test/p'));
+        $this->assertSame(['https://x.test/p', '', null], UrlRewriter::split('https://x.test/p?'));
+        $this->assertSame(['https://x.test/', null, '/lp?gclid=1'], UrlRewriter::split('https://x.test/#/lp?gclid=1'));
+        $this->assertSame(['/relative', 'q=1', null], UrlRewriter::split('/relative?q=1'));
+    }
+
+    public function testParseQueryFollowsMatomoSplittingRules()
+    {
+        $this->assertSame(
+            ['gclid' => 'A%2B1', 'flag' => false, 'empty' => '', 'list' => ['1', '2'], 'enc' => ['x']],
+            UrlRewriter::parseQuery('?GCLID=A%2B1&flag&empty=&list[]=1&list[]=2&enc%5B%5D=x')
+        );
+        // A later value replaces an earlier one, also between cases.
+        $this->assertSame(['gclid' => 'second'], UrlRewriter::parseQuery('gclid=first&GCLID=second'));
+        $this->assertSame(['a' => 'b=c'], UrlRewriter::parseQuery('a=b=c&&'));
+        $this->assertSame([], UrlRewriter::parseQuery(''));
+    }
+
+    public function testFragmentQuery()
+    {
+        $this->assertSame('gclid=1&x=2', UrlRewriter::fragmentQuery('/landing?gclid=1&x=2'));
+        $this->assertSame('/landing', UrlRewriter::fragmentQuery('/landing'));
+        $this->assertSame('gclid=1', UrlRewriter::fragmentQuery('gclid=1'));
+        $this->assertSame('section', UrlRewriter::fragmentQuery('section'));
+    }
+
+    public function testParameterMapsCoverQueryAndBothFragmentViews()
+    {
+        $maps = UrlRewriter::parameterMaps('https://x.test/?a=1#/lp?gclid=G1');
+        $this->assertSame([['a' => '1'], ['gclid' => 'G1'], ['/lp?gclid' => 'G1']], $maps);
+        $this->assertSame([], UrlRewriter::parameterMaps('https://x.test/'));
+    }
+
+    public function testMentionsClickIdIgnoresCase()
+    {
+        $rules = Rules::defaults();
+        $this->assertTrue(UrlRewriter::mentionsClickId('https://x.test/?GCLID=1', $rules));
+        $this->assertTrue(UrlRewriter::mentionsClickId('https://x.test/?a=1&msclkid=1', $rules));
+        $this->assertFalse(UrlRewriter::mentionsClickId('https://x.test/?gclid[]=1', $rules));
+        $this->assertFalse(UrlRewriter::mentionsClickId('https://x.test/?utm_campaign=gclid', $rules));
+    }
+
+    public function testClickIdValues()
+    {
+        $this->assertTrue(UrlRewriter::isValidClickIdValue('Cj0KCQiA-abc_DEF123'));
+        $this->assertTrue(UrlRewriter::isValidClickIdValue(' padded '));
+        $this->assertTrue(UrlRewriter::isValidClickIdValue('a%2Bb'));
+        $this->assertFalse(UrlRewriter::isValidClickIdValue(''));
+        $this->assertFalse(UrlRewriter::isValidClickIdValue(false));
+        $this->assertFalse(UrlRewriter::isValidClickIdValue(['x']));
+        $this->assertFalse(UrlRewriter::isValidClickIdValue(str_repeat('x', 513)));
+        $this->assertFalse(UrlRewriter::isValidClickIdValue('a%00b'));
+        $this->assertFalse(UrlRewriter::isValidClickIdValue('ä'));
+    }
+
+    /**
+     * @dataProvider appendCases
+     */
+    public function testAppend(string $url, string $expected)
+    {
+        $this->assertSame($expected, UrlRewriter::append($url, self::PAIRS));
+    }
+
+    public static function appendCases(): array
+    {
+        return [
+            'query' => ['https://x.test/p?gclid=1', 'https://x.test/p?gclid=1&' . self::ADDED],
+            'query and fragment' => ['https://x.test/p?gclid=1#top', 'https://x.test/p?gclid=1&' . self::ADDED . '#top'],
+            'trailing ampersand' => ['https://x.test/p?gclid=1&', 'https://x.test/p?gclid=1&' . self::ADDED],
+            'empty query' => ['https://x.test/p?', 'https://x.test/p?' . self::ADDED],
+            'no query, no fragment' => ['https://x.test/p', 'https://x.test/p?' . self::ADDED],
+            'click ID only in fragment' => ['https://x.test/#gclid=1', 'https://x.test/#gclid=1&' . self::ADDED],
+            'fragment route' => ['https://x.test/#/lp?gclid=1', 'https://x.test/#/lp?gclid=1&' . self::ADDED],
+            'fragment ending in ?' => ['https://x.test/#/lp?', 'https://x.test/#/lp?' . self::ADDED],
+            'query plus fragment with click ID' => ['https://x.test/?a=1#/lp?gclid=1', 'https://x.test/?a=1&' . self::ADDED . '#/lp?gclid=1'],
+            'encoded characters stay' => ['https://x.test/%C3%A4?q=%C3%A4&gclid=a%2Bb', 'https://x.test/%C3%A4?q=%C3%A4&gclid=a%2Bb&' . self::ADDED],
+        ];
+    }
+
+    public function testAppendEncodesUnicodeAndReservedCharacters()
+    {
+        $this->assertSame(
+            'https://x.test/?gclid=1&mtm_campaign=%C3%A4rger%20%26%20%3Cb%3E',
+            UrlRewriter::append('https://x.test/?gclid=1', [['mtm_campaign', 'ärger & <b>']])
+        );
+        $this->assertSame('https://x.test/?gclid=1', UrlRewriter::append('https://x.test/?gclid=1', []));
+    }
+
+    public function testCampaignParameterDetection()
+    {
+        $known = ['utm_campaign', 'mtm_kwd'];
+        $this->assertTrue(UrlRewriter::hasCampaignParameter([['utm_campaign' => 'x']], $known));
+        $this->assertTrue(UrlRewriter::hasCampaignParameter([[], ['mtm_kwd' => '0']], $known));
+        $this->assertFalse(UrlRewriter::hasCampaignParameter([['utm_campaign' => '']], $known));
+        $this->assertFalse(UrlRewriter::hasCampaignParameter([['utm_campaign' => false]], $known));
+        $this->assertFalse(UrlRewriter::hasCampaignParameter([['utm_campaign' => ['x']]], $known));
+        $this->assertFalse(UrlRewriter::hasCampaignParameter([['gclid' => 'x']], $known));
+    }
+}
