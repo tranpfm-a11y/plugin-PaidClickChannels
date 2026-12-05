@@ -15,9 +15,11 @@ use Piwik\Plugins\PaidClickChannels\Model\Decision;
 use Piwik\Plugins\PaidClickChannels\Model\ParameterNames;
 use Piwik\Plugins\PaidClickChannels\Model\UrlRewriter;
 use Piwik\Plugins\PaidClickChannels\PaidClickChannels;
+use Piwik\Plugins\SitesManager\SiteUrls;
 use Piwik\Tracker\Cache;
 use Piwik\Tracker\PageUrl;
 use Piwik\Tracker\Request;
+use Piwik\UrlHelper;
 
 /**
  * Appends campaign parameters to the page URL of a request whose URL carries a click ID of the rules
@@ -85,10 +87,15 @@ class RequestProcessor extends \Piwik\Tracker\RequestProcessor
             return PageUrl::excludeQueryParametersFromUrl($request->getParam('url'), $idSite);
         };
         // Cheap test first: a request without a click ID costs one reading of its URL.
-        if (!UrlRewriter::mentionsClickId($read($raw), $config['rules'])) {
+        $view = $read($raw);
+        if (!UrlRewriter::mentionsClickId($view, $config['rules'])) {
             return null;
         }
 
+        $referrer = Common::unsanitizeInputValue($request->getParam('urlref'));
+        if ($referrer && self::preservesReferrer($referrer, $idSite, $attributes['excluded_referrers'] ?? [])) {
+            return null;
+        }
         $masked = self::isMasked($idSite);
         // Request::measuresConsentAwareAnalytics() and hasConsent() exist from Matomo 6.1 on.
         $consentAware = method_exists($request, 'measuresConsentAwareAnalytics') && (bool) $request->measuresConsentAwareAnalytics();
@@ -96,16 +103,43 @@ class RequestProcessor extends \Piwik\Tracker\RequestProcessor
 
         $result = Decision::complete($raw, $read, $config, $request->getRawParams(), $masked, $consent, ParameterNames::fromMatomo(), [
             'consentAware' => $consentAware,
-            'referrer' => Common::unsanitizeInputValue($request->getParam('urlref')),
+            'referrer' => $referrer,
             'siteHosts' => isset($attributes['hosts']) && is_array($attributes['hosts']) ? $attributes['hosts'] : [],
             'maxLength' => self::pageMaximumLength(),
-        ], $stored);
+        ], $stored, $view);
         if ($result === null) {
             Common::printDebug('PaidClickChannels: page URL left unchanged.');
             return null;
         }
         Common::printDebug('PaidClickChannels: rule "' . $result['clickId'] . '" appended ' . implode(', ', $result['parameters']) . '.');
         return $result['url'];
+    }
+
+    private static function preservesReferrer(string $referrer, int $idSite, array $exclusions): bool
+    {
+        $parts = parse_url($referrer);
+        if (empty($parts['host']) || !UrlHelper::isLookLikeUrl($referrer)) {
+            return false;
+        }
+        // SitesManager includes both global and website exclusions in this website's tracker cache.
+        // Match paths and wildcard subdomains with the same helper as Referrers/Columns/Base.
+        if ($exclusions) {
+            $sites = new SiteUrls();
+            $byHost = [];
+            foreach ($exclusions as $entry) {
+                $sites->addUrlByHost($byHost, $idSite, 'https://' . preg_replace('~^https?://~', '', $entry));
+            }
+            if (in_array($idSite, $sites->getIdSitesMatchingUrl($parts, $byHost) ?? [], true)) {
+                return true;
+            }
+        }
+        // Matomo can derive an AdWords campaign from the publisher URL in an ad referrer.
+        $host = $parts['host'];
+        if (empty($parts['query']) || (strpos($host, 'googleads') === false && strpos($host, 'doubleclick') === false)) {
+            return false;
+        }
+        $publisher = UrlHelper::getParameterFromQueryString($parts['query'], 'url');
+        return is_string($publisher) && !empty(parse_url(trim(urldecode($publisher)), PHP_URL_HOST));
     }
 
     private static function isMasked(int $idSite): bool

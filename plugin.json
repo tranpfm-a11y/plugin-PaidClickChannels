@@ -1,8 +1,8 @@
 {
     "name": "PaidClickChannels",
-    "description": "Beta: Ad clicks with a Google Ads or Microsoft Advertising (Bing Ads) click ID but no campaign parameters count as campaigns. No click IDs stored.",
+    "description": "Beta: Groups Google and Microsoft ad clicks missing campaign tags. The plugin stores no click IDs. Matomo may retain IDs in hash routes or fragments.",
     "version": "5.0.0",
-    "license": "GPL v3+",
+    "license": "GPL-3.0+",
     "homepage": "https://nam-tran.de/matomo-experte/",
     "authors": [
         {

@@ -308,6 +308,12 @@ final class UrlRewriter
     private static function canonicalHost(string $host): string
     {
         $host = mb_strtolower($host, 'UTF-8');
+        if (preg_match('/[^\x00-\x7F]/', $host) && function_exists('idn_to_ascii')) {
+            $ascii = idn_to_ascii($host, IDNA_NONTRANSITIONAL_TO_ASCII, INTL_IDNA_VARIANT_UTS46);
+            if ($ascii !== false) {
+                $host = $ascii;
+            }
+        }
         return strpos($host, 'www.') === 0 ? (string) substr($host, 4) : $host;
     }
 }

@@ -118,6 +118,19 @@ class UrlRewriterTest extends TestCase
         $this->assertSame('https://x.test/?gclid=1', UrlRewriter::append('https://x.test/?gclid=1', []));
     }
 
+    public function testInternationalAlias()
+    {
+        $url = 'https://shop.test/';
+        $unicode = 'bücher.example.test';
+        $ascii = 'xn--bcher-kva.example.test';
+        $this->assertTrue(UrlRewriter::isInternalReferrer($url, 'https://' . $ascii, [$ascii]));
+        $this->assertTrue(UrlRewriter::isInternalReferrer($url, 'https://' . $unicode, [$unicode]));
+        $this->assertSame(function_exists('idn_to_ascii'), UrlRewriter::isInternalReferrer($url, 'https://' . $ascii, [$unicode]));
+        $this->assertSame(function_exists('idn_to_ascii'), UrlRewriter::isInternalReferrer($url, 'https://' . $unicode, [$ascii]));
+        $this->assertFalse(UrlRewriter::isInternalReferrer($url, 'https://bucher.example.test', [$unicode]));
+        $this->assertFalse(UrlRewriter::isInternalReferrer($url, 'https://fass.example.test', ['faß.example.test']));
+    }
+
     public function testInternalReferrer()
     {
         $url = 'https://www.shop.test/next?gclid=1';
