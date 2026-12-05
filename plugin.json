@@ -1,7 +1,7 @@
 {
     "name": "PaidClickChannels",
     "description": "Beta: Clicks from Google Ads and Microsoft Advertising (Bing Ads) without campaign parameters count as campaigns, not organic. No click IDs stored.",
-    "version": "6.0.0",
+    "version": "5.0.0",
     "license": "GPL v3+",
     "homepage": "https://nam-tran.de/matomo-experte/",
     "authors": [
@@ -20,8 +20,8 @@
         "paid-search"
     ],
     "require": {
-        "matomo": ">=6.0.0-b1,<7.0.0-b1",
-        "php": ">=8.1.0"
+        "matomo": ">=5.0.0-b1,<6.0.0-b1",
+        "php": ">=7.2.5"
     },
     "category": "insights",
     "wordpress-compatible": false
