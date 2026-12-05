@@ -27,6 +27,11 @@ final class Decision
      * parameters; otherwise (for example an entity or a matrix parameter around the insertion point,
      * or a URL that would become too long) the request stays unchanged.
      *
+     * With $stored it is also kept only if Matomo stores the completed URL exactly as the URL as sent,
+     * so the plugin never changes a stored page URL: Matomo removes the appended parameters again, and
+     * no click ID can stay behind that Matomo would have removed without the plugin (for example in a
+     * fragment, which Matomo cleans only while the query is empty).
+     *
      * @param string $raw the "url" parameter of the tracking request as sent
      * @param callable $read function (string $url): string, Matomo's reading of a "url" parameter
      * @param mixed $config see rewrite()
@@ -35,6 +40,8 @@ final class Decision
      * @param bool|null $consent see rewrite()
      * @param ParameterNames $names see rewrite()
      * @param array $context see rewrite()
+     * @param callable|null $stored function (string $url): string|false, the page URL Matomo would store
+     *                              for a "url" parameter (PageUrl::excludeQueryParametersFromUrl())
      * @return array|null null to leave the request unchanged, otherwise ['url' => URL to set,
      *                    'view' => Matomo's reading of it, 'clickId' => rule click ID, 'parameters' => appended names]
      */
@@ -46,7 +53,8 @@ final class Decision
         bool $masked,
         ?bool $consent,
         ParameterNames $names,
-        array $context = []
+        array $context = [],
+        ?callable $stored = null
     ): ?array {
         if ($raw === '') {
             return null;
@@ -62,6 +70,12 @@ final class Decision
         $url = UrlRewriter::append($raw, $result['pairs']);
         if ($read($url) !== $result['url']) {
             return null;
+        }
+        if ($stored !== null) {
+            $before = $stored($raw);
+            if (!is_string($before) || $stored($url) !== $before) {
+                return null;
+            }
         }
         return ['url' => $url, 'view' => $result['url'], 'clickId' => $result['clickId'], 'parameters' => $result['parameters']];
     }
@@ -112,12 +126,16 @@ final class Decision
             return null;
         }
         $maps = UrlRewriter::parameterMaps($url);
-        // Real campaign parameters always win, in the query or in the fragment, in any case.
-        if (UrlRewriter::hasCampaignParameter($maps, $names->known()) || UrlRewriter::ignoresReferrer($maps)) {
+        $known = $names->known();
+        // Real campaign parameters always win, in the query or in the fragment, in any case, also where
+        // only the JavaScript tracker reads them (a hashbang route, a second "?").
+        if (UrlRewriter::hasCampaignParameter($maps, $known) || UrlRewriter::mentionsCampaignParameter($url, $known)
+            || UrlRewriter::ignoresReferrer($maps)) {
             return null;
         }
+        // A campaign name sent as tracking parameter: Matomo core takes any value that is not empty.
         foreach ($names->coreNameParameters() as $parameter) {
-            if (isset($trackingParams[$parameter]) && is_string($trackingParams[$parameter]) && trim($trackingParams[$parameter]) !== '') {
+            if (!empty($trackingParams[$parameter])) {
                 return null;
             }
         }
