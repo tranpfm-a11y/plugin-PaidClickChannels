@@ -31,12 +31,14 @@ class API extends \Piwik\Plugin\API
 {
     private const MASKING_SETTING = 'Piwik\\Plugins\\PrivacyManager\\Settings\\CampaignParameterValuesMasked';
     private const CONSENT_SETTING = 'Piwik\\Plugins\\PrivacyManager\\Settings\\ConsentAwareAnalytics';
+    private const PRIVACY_CONFIG = 'Piwik\\Plugins\\PrivacyManager\\Config';
 
     /**
      * Visits, share of all campaign visits, conversions and revenue of the collective campaigns named in
      * the rules, with one sub row per click ID (the campaign keyword). Reads Referrers.getCampaigns, also
-     * when Marketing Campaigns Reporting is active. Counts exist from the moment the plugin is enabled;
-     * older data stays as it was. Requires View access.
+     * when Marketing Campaigns Reporting is active, and the keywords of the collective campaigns only.
+     * Counts exist for requests tracked while the plugin is enabled (log imports and requests with a past
+     * time included); older data stays as it was. Requires View access.
      *
      * @param int $idSite
      * @param string $period day, week, month, year or range
@@ -64,12 +66,14 @@ class API extends \Piwik\Plugin\API
             $groups[$name]['clickIds'][$rule['clickId']] = ['clickId' => $rule['clickId'], 'platform' => $rule['source']] + self::emptyMetrics();
         }
 
-        $table = Request::processRequest('Referrers.getCampaigns', [
+        // Without sub tables: only the rows of the collective names need their keywords (below).
+        $query = [
             'idSite' => $idSite, 'period' => $period, 'date' => $date,
             'segment' => is_string($segment) ? $segment : '',
             'format' => 'original', 'filter_limit' => -1, 'format_metrics' => 0,
-            'disable_generic_filters' => 1, 'expanded' => 1,
-        ], []);
+            'disable_generic_filters' => 1,
+        ];
+        $table = Request::processRequest('Referrers.getCampaigns', $query, []);
         if (!$table instanceof DataTable) {
             throw new \InvalidArgumentException('Expected a single period. Use period=range for a date range.');
         }
@@ -91,7 +95,11 @@ class API extends \Piwik\Plugin\API
                 continue;
             }
             $groups[$name] = self::addMetrics($groups[$name], $columns, $ecommerce);
-            $subtable = $row->getSubtable();
+            $idSubtable = (int) $row->getIdSubDataTable();
+            if ($idSubtable <= 0) {
+                continue;
+            }
+            $subtable = Request::processRequest('Referrers.getKeywordsFromCampaignId', $query + ['idSubtable' => $idSubtable], []);
             if (!$subtable instanceof DataTable) {
                 continue;
             }
@@ -154,10 +162,7 @@ class API extends \Piwik\Plugin\API
         $mcrActive = Manager::getInstance()->isPluginActivated('MarketingCampaignsReporting');
         $masking = class_exists(self::MASKING_SETTING) && method_exists(self::MASKING_SETTING, 'isEnabled')
             && call_user_func([self::MASKING_SETTING, 'isEnabled'], $idSite);
-        $consentAware = null;
-        if (class_exists(self::CONSENT_SETTING) && method_exists(self::CONSENT_SETTING, 'isEnabled')) {
-            $consentAware = (bool) call_user_func([self::CONSENT_SETTING, 'isEnabled'], $idSite);
-        }
+        $consentAware = self::measuresConsentAwareAnalytics($idSite);
         $kept = Exclusions::notCovered($rules, PageUrl::getQueryParametersToExclude($idSite));
 
         $warnings = [];
@@ -169,6 +174,8 @@ class API extends \Piwik\Plugin\API
         }
         if ($masking) {
             $warnings[] = self::warning('masking', $consentAware ? 'WarningMaskingConsent' : 'WarningMasking');
+        } elseif ($consentAware) {
+            $warnings[] = self::warning('consentAware', 'WarningConsentAware');
         }
         if ($kept) {
             $warnings[] = self::warning('clickIdKeptInUrls', 'WarningClickIdKept', [implode(', ', $kept)]);
@@ -187,6 +194,32 @@ class API extends \Piwik\Plugin\API
             'clickIdsKeptInUrls' => $kept,
             'warnings' => $warnings,
         ];
+    }
+
+    /**
+     * Whether the website measures consent-aware analytics, decided like
+     * Tracker\Request::measuresConsentAwareAnalytics() in Matomo 6.1: switched on for the instance or the
+     * website, and cookieless tracking not forced. Null before Matomo 6.1, which has no such setting.
+     */
+    private static function measuresConsentAwareAnalytics(int $idSite): ?bool
+    {
+        if (!class_exists(self::CONSENT_SETTING) || !method_exists(self::CONSENT_SETTING, 'isEnabled')) {
+            return null;
+        }
+        if (!call_user_func([self::CONSENT_SETTING, 'isEnabled'], $idSite)) {
+            return false;
+        }
+        if (!class_exists(self::PRIVACY_CONFIG)) {
+            return true;
+        }
+        try {
+            $class = self::PRIVACY_CONFIG;
+            $config = new $class($idSite);
+            return !$config->forceCookielessTracking;
+        } catch (\Throwable $e) {
+            // Switched on is what counts; without the cookieless setting assume it applies.
+            return true;
+        }
     }
 
     private static function site($value): int
@@ -278,7 +311,8 @@ class API extends \Piwik\Plugin\API
 
     /**
      * Conversions and revenue of a campaign row: orders and order revenue for an ecommerce website,
-     * otherwise goal conversions and goal revenue, like Goals > Campaigns.
+     * otherwise goal conversions and goal revenue, like the campaign report under Goals > Overview
+     * ("Conversions overview by type of visit").
      *
      * @return array{0: int, 1: float}
      */

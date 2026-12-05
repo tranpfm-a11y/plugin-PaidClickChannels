@@ -44,8 +44,66 @@ class DecisionTest extends TestCase
             isset($options['tracking']) ? $options['tracking'] : [],
             !empty($options['masked']),
             array_key_exists('consent', $options) ? $options['consent'] : null,
-            self::names(!empty($options['mcr']))
+            self::names(!empty($options['mcr'])),
+            isset($options['context']) ? $options['context'] : []
         );
+    }
+
+    /**
+     * Decision::complete() with a reader that reads URLs like Matomo 5.14 and 6.0 (see matomoReads()).
+     */
+    private static function complete(string $raw, array $options = []): ?array
+    {
+        $limit = isset($options['context']['maxLength']) ? $options['context']['maxLength'] : 1024;
+        return Decision::complete(
+            $raw,
+            function (string $url) use ($limit): string {
+                return self::matomoReads($url, $limit);
+            },
+            ['enabled' => true, 'rules' => Rules::defaults()],
+            [],
+            false,
+            null,
+            self::names(!empty($options['mcr'])),
+            isset($options['context']) ? $options['context'] : []
+        );
+    }
+
+    /**
+     * Test copy of how Matomo 5.14.3 and 6.0.0 read the page URL of a tracking request:
+     * Request::getParam('url') (Common::sanitizeInputValues(): html_entity_decode, null bytes removed,
+     * htmlspecialchars) and PageUrl::cleanupUrl() (htmlspecialchars_decode, cleanupString(): trim, line
+     * breaks and null bytes removed, cut to page_maximum_length, then convertMatrixUrl()). The plugin
+     * itself calls Matomo's own functions; the end-to-end tests check the real behaviour.
+     */
+    private static function matomoReads(string $url, int $limit = 1024): string
+    {
+        $url = html_entity_decode($url, ENT_QUOTES, 'UTF-8');
+        $url = str_replace("\0", '', $url);
+        $url = htmlspecialchars_decode(htmlspecialchars($url, ENT_QUOTES, 'UTF-8'), ENT_QUOTES);
+        $url = substr(str_replace(["\n", "\r", "\0"], '', trim($url)), 0, $limit);
+        $semicolon = strpos($url, ';');
+        if ($semicolon === false) {
+            return $url;
+        }
+        $mark = strpos($url, '?');
+        $replace = $mark === false;
+        if ($mark !== false && $mark > $semicolon) {
+            $url = substr_replace($url, ';', $mark, 1);
+            $replace = true;
+        }
+        if ($replace) {
+            $url = substr_replace($url, '?', (int) strpos($url, ';'), 1);
+            $url = str_replace(';', '&', $url);
+        }
+        return $url;
+    }
+
+    /** A page URL of exactly $length characters with a gclid. */
+    private static function urlOfLength(int $length): string
+    {
+        $start = self::LP . '?gclid=G1&pad=';
+        return $start . str_repeat('x', $length - strlen($start));
     }
 
     public function testClickIdWithoutCampaignParametersBecomesCampaign()
@@ -265,5 +323,123 @@ class DecisionTest extends TestCase
     public function testRelativeUrlAndTrailingSeparators()
     {
         $this->assertSame('/landing?gclid=G1&mtm_campaign=' . self::GOOGLE . '&mtm_kwd=gclid', self::decide('/landing?gclid=G1&')['url']);
+    }
+
+    /**
+     * Matomo reads these URLs with a real campaign parameter (Referrers\Columns\Base and MCR use
+     * PageUrl::cleanupUrl()), so the plugin must not add one that Matomo would read first.
+     *
+     * @dataProvider urlsWhereMatomoReadsACampaign
+     */
+    public function testMatomosReadingOfTheUrlDecides(string $raw)
+    {
+        $this->assertStringContainsString('utm_campaign=winter', self::matomoReads($raw));
+        $this->assertNull(self::complete($raw));
+    }
+
+    public static function urlsWhereMatomoReadsACampaign(): array
+    {
+        return [
+            'HTML entity &amp;' => [self::LP . '?id=5&amp;utm_campaign=winter&gclid=G1'],
+            'numeric entity &#038; (WordPress esc_url)' => [self::LP . '?page_id=5&#038;utm_campaign=winter&gclid=G1'],
+            'matrix parameter before the query' => [self::LP . ';utm_campaign=winter?gclid=G1'],
+            'matrix parameters without query' => [self::LP . ';utm_campaign=winter;gclid=G1'],
+            'line break in the parameter name' => [self::LP . "?utm_camp\naign=winter&gclid=G1"],
+            'carriage return in the parameter name' => [self::LP . "?utm_camp\raign=winter&gclid=G1"],
+            'null byte in the parameter name' => [self::LP . "?utm_camp\0aign=winter&gclid=G1"],
+            'entity for "="' => [self::LP . '?utm_campaign&#61;winter&gclid=G1'],
+        ];
+    }
+
+    public function testCompletedUrlKeepsTheUrlAsSentAndMatomoReadsTheAddedParameters()
+    {
+        $result = self::complete(self::LP . '?id=5&amp;gclid=G1');
+        $this->assertSame(self::LP . '?id=5&amp;gclid=G1&mtm_campaign=' . self::GOOGLE . '&mtm_kwd=gclid', $result['url']);
+        $this->assertSame(self::LP . '?id=5&gclid=G1&mtm_campaign=' . self::GOOGLE . '&mtm_kwd=gclid', $result['view']);
+        $this->assertSame($result['view'], self::matomoReads($result['url']));
+
+        $result = self::complete(self::LP . ';jsessionid=abc?gclid=G1');
+        $this->assertSame(self::LP . ';jsessionid=abc?gclid=G1&mtm_campaign=' . self::GOOGLE . '&mtm_kwd=gclid', $result['url']);
+        $this->assertSame(self::LP . '?jsessionid=abc&gclid=G1&mtm_campaign=' . self::GOOGLE . '&mtm_kwd=gclid', $result['view']);
+
+        // A click ID only Matomo's reading reveals (the URL as sent has a parameter "amp;gclid").
+        $this->assertSame('gclid', self::complete(self::LP . '?x=1&amp;gclid=G1')['clickId']);
+        // Plain URLs: Matomo reads them as sent.
+        $result = self::complete('https://www.beispiel.de/angebot?gclid=TEST-ABC123#preise');
+        $this->assertSame($result['view'], $result['url']);
+        $this->assertSame(self::decide('https://www.beispiel.de/angebot?gclid=TEST-ABC123#preise')['url'], $result['url']);
+    }
+
+    /**
+     * Matomo would read the completed URL differently than its former reading plus the parameters,
+     * so the request stays unchanged.
+     *
+     * @dataProvider urlsMatomoWouldReadDifferently
+     */
+    public function testUnchangedWhereMatomoWouldReadTheCompletedUrlDifferently(string $raw)
+    {
+        $this->assertNotNull(self::decide(self::matomoReads($raw)), 'Matomo reads a click ID without campaign');
+        $this->assertNull(self::complete($raw));
+    }
+
+    public static function urlsMatomoWouldReadDifferently(): array
+    {
+        return [
+            // The "#" of the entity would end up behind the insertion point: the click ID would stay in
+            // the fragment of the stored URL on websites that keep URL fragments.
+            'numeric entity &#038; before the click ID' => [self::LP . '?page_id=5&#038;gclid=G1'],
+            'numeric entity for "=" of the click ID' => [self::LP . '?gclid&#61;G1'],
+            'matrix parameter, click ID in the fragment' => [self::LP . ';x=1#gclid=G1'],
+            'space at the end' => [self::LP . '?gclid=G1 '],
+        ];
+    }
+
+    /**
+     * Matomo cuts page URLs to [Tracker] page_maximum_length (1024 by default) before reading them.
+     * Without Marketing Campaigns Reporting the plugin appends 78 characters, with it 111.
+     */
+    public function testParametersAreOnlyAddedIfMatomoKeepsThemCompletely()
+    {
+        $this->assertSame(78, strlen('&mtm_campaign=' . self::GOOGLE . '&mtm_kwd=gclid'));
+        foreach ([900 => true, 946 => true, 947 => false, 950 => false, 1000 => false, 1024 => false, 1100 => false] as $length => $changed) {
+            $url = self::urlOfLength($length);
+            $this->assertSame($changed, self::decide($url) !== null, "decide, $length characters");
+            $this->assertSame($changed, self::complete($url) !== null, "complete, $length characters");
+        }
+        $this->assertNotNull(self::decide(self::urlOfLength(913), ['mcr' => true]));
+        $this->assertNull(self::decide(self::urlOfLength(914), ['mcr' => true]));
+        $this->assertNull(self::complete(self::urlOfLength(914), ['mcr' => true]));
+        // A larger page_maximum_length allows longer URLs.
+        $this->assertNotNull(self::decide(self::urlOfLength(1100), ['context' => ['maxLength' => 2048]]));
+        $this->assertNotNull(self::complete(self::urlOfLength(1100), ['context' => ['maxLength' => 2048]]));
+        $this->assertNull(self::decide(self::urlOfLength(1100), ['context' => ['maxLength' => 1100]]));
+    }
+
+    public function testInternalPageChangeKeepsTheCampaignOfTheVisit()
+    {
+        // The website passes the click ID on through internal links: the next page is no ad click.
+        $next = 'https://www.example.test/next?gclid=G1';
+        $this->assertNull(self::decide($next, ['context' => ['referrer' => self::LP . '?utm_campaign=brand&gclid=G1']]));
+        $this->assertNull(self::decide($next, ['context' => ['referrer' => 'https://WWW.example.test/']]));
+        $this->assertNull(self::decide($next, ['context' => ['referrer' => 'http://example.test/page']]));
+        // Another host of the website (main URL or alias).
+        $this->assertNull(self::decide($next, ['context' => ['referrer' => 'https://checkout.example.test/cart', 'siteHosts' => ['www.example.test', 'Checkout.Example.Test']]]));
+        // The landing page itself, a reload and its events carry the external referrer or none.
+        $this->assertNotNull(self::decide($next, ['context' => ['referrer' => 'https://www.google.com/']]));
+        $this->assertNotNull(self::decide($next, ['context' => ['referrer' => '']]));
+        $this->assertNotNull(self::decide($next, ['context' => ['referrer' => 'not a url']]));
+        $this->assertNotNull(self::decide($next, ['context' => ['referrer' => 'https://example.test.evil.test/', 'siteHosts' => ['example.test']]]));
+    }
+
+    public function testConsentAwareAnalyticsWithoutMaskingWaitsForConsent()
+    {
+        // Matomo 6.1: the website measures consent-aware analytics, its tracking code may withhold
+        // campaign parameters until consent, which the server cannot see.
+        $url = self::LP . '?gclid=G1';
+        $this->assertNull(self::decide($url, ['context' => ['consentAware' => true], 'consent' => false]));
+        $this->assertNull(self::decide($url, ['context' => ['consentAware' => true], 'consent' => null]));
+        $this->assertNotNull(self::decide($url, ['context' => ['consentAware' => true], 'consent' => true]));
+        $this->assertNotNull(self::decide($url, ['context' => ['consentAware' => false], 'consent' => false]));
+        $this->assertNotNull(self::decide($url, ['masked' => true, 'context' => ['consentAware' => true], 'consent' => true]));
     }
 }

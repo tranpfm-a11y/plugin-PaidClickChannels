@@ -37,7 +37,7 @@ final class RuleError extends \InvalidArgumentException
         self::CLICK_ID_DUPLICATE => 'Line %1$s: the click ID "%2$s" is already used in line %3$s.',
         self::SOURCE_INVALID => 'Line %1$s: the source must have 1 to 50 lower-case letters, digits, ".", "_" or "-" and start with a letter or digit.',
         self::MEDIUM_INVALID => 'Line %1$s: the medium must have 1 to 50 lower-case letters, digits, ".", "_" or "-" and start with a letter or digit.',
-        self::CAMPAIGN_INVALID => 'Line %1$s: the campaign name must have 1 to 200 characters without control characters, "," or ";".',
+        self::CAMPAIGN_INVALID => 'Line %1$s: the campaign name must not be empty, may have at most 200 characters once URL-encoded (a space or bracket counts 3, an umlaut 6) and no control characters, "," or ";".',
     ];
 
     /** @var int */

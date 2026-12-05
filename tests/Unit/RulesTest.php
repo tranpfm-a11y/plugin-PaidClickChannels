@@ -20,6 +20,9 @@ use Piwik\Plugins\PaidClickChannels\Model\Rules;
  */
 class RulesTest extends TestCase
 {
+    private const CAMPAIGN_MESSAGE = 'Line 1: the campaign name must not be empty, may have at most 200 characters once URL-encoded'
+        . ' (a space or bracket counts 3, an umlaut 6) and no control characters, "," or ";".';
+
     public function testDefaultsFollowGooglesOrderOfPrecedence()
     {
         $rules = Rules::defaults();
@@ -90,20 +93,39 @@ class RulesTest extends TestCase
             'medium with umlaut' => ["gclid | google | bezahlt-ä | x", [], 1, RuleError::MEDIUM_INVALID,
                 'Line 1: the medium must have 1 to 50 lower-case letters, digits, ".", "_" or "-" and start with a letter or digit.'],
             'campaign name with comma' => ["gclid | google | cpc | a,b", [], 1, RuleError::CAMPAIGN_INVALID,
-                'Line 1: the campaign name must have 1 to 200 characters without control characters, "," or ";".'],
+                self::CAMPAIGN_MESSAGE],
             'campaign name with semicolon' => ["gclid | google | cpc | a;b", [], 1, RuleError::CAMPAIGN_INVALID,
-                'Line 1: the campaign name must have 1 to 200 characters without control characters, "," or ";".'],
+                self::CAMPAIGN_MESSAGE],
             'campaign name with control character' => ["gclid | google | cpc | a\x07b", [], 1, RuleError::CAMPAIGN_INVALID,
-                'Line 1: the campaign name must have 1 to 200 characters without control characters, "," or ";".'],
+                self::CAMPAIGN_MESSAGE],
             'campaign name too long' => ["gclid | google | cpc | " . str_repeat('ä', 201), [], 1, RuleError::CAMPAIGN_INVALID,
-                'Line 1: the campaign name must have 1 to 200 characters without control characters, "," or ";".'],
+                self::CAMPAIGN_MESSAGE],
             'empty campaign name' => ["gclid | google | cpc |  ", [], 1, RuleError::CAMPAIGN_INVALID,
-                'Line 1: the campaign name must have 1 to 200 characters without control characters, "," or ";".'],
+                self::CAMPAIGN_MESSAGE],
             'more than 20 rules' => [$twentyOne, [], 21, RuleError::TOO_MANY, 'Line 21: at most 20 rules are allowed.'],
             'too long' => [str_repeat("\n", 10001), [], 0, RuleError::TOO_LONG, 'The rules may contain at most 10000 characters.'],
             'not text' => [['gclid | google | cpc | x'], [], 0, RuleError::NOT_TEXT, 'The rules must be UTF-8 text.'],
             'invalid UTF-8' => ["gclid | google | cpc | \xff", [], 0, RuleError::NOT_TEXT, 'The rules must be UTF-8 text.'],
         ];
+    }
+
+    public function testCampaignNamesAreLimitedByTheirLengthInTheUrl()
+    {
+        // Counted as appended to the page URL (rawurlencode), because Matomo cuts long page URLs.
+        $this->assertCount(1, Rules::parse('gclid | google | cpc | ' . str_repeat('a', 200)));
+        $this->assertCount(1, Rules::parse('gclid | google | cpc | ' . str_repeat('ä', 33)));
+        // brackets 3 + 3, each "a b" 5: 196 characters once encoded
+        $this->assertCount(1, Rules::parse('gclid | google | cpc | (' . str_repeat('a b', 38) . ')'));
+        // 201 letters, 34 umlauts (204 once encoded), 67 spaces between two letters (203 once encoded)
+        foreach ([str_repeat('a', 201), str_repeat('ä', 34), 'a' . str_repeat(' ', 67) . 'b'] as $name) {
+            try {
+                Rules::parse('gclid | google | cpc | ' . $name);
+                $this->fail('RuleError expected for ' . strlen(rawurlencode($name)) . ' encoded characters');
+            } catch (RuleError $e) {
+                $this->assertSame(RuleError::CAMPAIGN_INVALID, $e->getReason());
+            }
+        }
+        $this->assertSame(200, Rules::MAX_ENCODED_CAMPAIGN_LENGTH);
     }
 
     public function testTwentyRulesAreAllowed()

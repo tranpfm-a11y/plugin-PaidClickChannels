@@ -2,9 +2,9 @@
     "PaidClickChannels": {
         "Title": "Paid clicks without campaign parameters",
         "SettingEnabled": "Count paid clicks without campaign parameters as campaigns",
-        "SettingEnabledHelp": "Applies to new visits from the moment you save. Existing reports stay unchanged. If Matomo masks campaign values for this website (for example under the CNIL policy), the plugin only adds campaign parameters when Matomo accepts the visitor's consent for the request, which Matomo supports from version 6.1. Do not enable it if your tracking code calls disableCampaignParameters(): the server cannot see that call and would still count such clicks as campaigns.",
+        "SettingEnabledHelp": "Applies to every tracking request Matomo processes after you save, also to server logs imported later for earlier days. Visits recorded before stay unchanged. If Matomo masks campaign values for this website (for example under the CNIL policy), the plugin adds nothing on Matomo 5 and 6.0, and on Matomo 6.1 (beta) only to requests with consent that Matomo accepts, which requires consent-aware analytics. On a website that measures consent-aware analytics the plugin waits for consent in the same way, also without masking. Do not enable it if your tracking code calls disableCampaignParameters() or setIgnoreCampaignsForReferrers(): the server cannot see these calls and would still count such clicks as campaigns.",
         "SettingRules": "Rules (one per line: click ID | source | medium | campaign name)",
-        "SettingRulesHelp": "The first rule whose click ID is in the page URL applies. The campaign keyword becomes the name of the click ID (for example gclid), never its value. Up to 20 rules, stored in lower case. Source and medium are only stored with Marketing Campaigns Reporting. Defaults: gclid, wbraid and gbraid for Google Ads, msclkid for Microsoft Advertising (Bing Ads).",
+        "SettingRulesHelp": "The first rule whose click ID is in the page URL applies. The campaign keyword becomes the name of the click ID (for example gclid), never its value. Up to 20 rules, stored in lower case. Source and medium are only stored with Marketing Campaigns Reporting. Defaults: gclid, wbraid and gbraid for Google Ads, msclkid for Microsoft Advertising (Bing Ads). For a further click ID, make sure Matomo removes it from page URLs (url_query_parameter_to_exclude_from_url or the excluded parameters of the website), otherwise Matomo stores its value in page URLs; the status hints of the report warn about it.",
         "ErrorNotText": "The rules must be UTF-8 text.",
         "ErrorTooLong": "The rules may contain at most %2$s characters.",
         "ErrorTooMany": "Line %1$s: at most %2$s rules are allowed.",
@@ -14,8 +14,8 @@
         "ErrorClickIdDuplicate": "Line %1$s: the click ID \"%2$s\" is already used in line %3$s.",
         "ErrorSourceInvalid": "Line %1$s: the source must have 1 to 50 lower-case letters, digits, \".\", \"_\" or \"-\" and start with a letter or digit.",
         "ErrorMediumInvalid": "Line %1$s: the medium must have 1 to 50 lower-case letters, digits, \".\", \"_\" or \"-\" and start with a letter or digit.",
-        "ErrorCampaignInvalid": "Line %1$s: the campaign name must have 1 to 200 characters without control characters, \",\" or \";\".",
-        "WidgetIntro": "Visits whose page URL carried a click ID from Google Ads or Microsoft Advertising (Bing Ads) but no campaign parameter. Matomo lists them under Campaigns with the collective name of the rule. Counted from the moment the plugin is enabled.",
+        "ErrorCampaignInvalid": "Line %1$s: the campaign name must not be empty, may have at most 200 characters once URL-encoded (a space or bracket counts 3, an umlaut 6) and no control characters, \",\" or \";\".",
+        "WidgetIntro": "Visits whose page URL carried a click ID from Google Ads or Microsoft Advertising (Bing Ads) but no campaign parameter. Matomo lists them under Campaigns with the collective name of the rule. Counted for tracking requests processed while the plugin is enabled.",
         "CampaignName": "Campaign (collective name)",
         "ClickId": "Click ID",
         "Platform": "Platform (source)",
@@ -26,14 +26,15 @@
         "Total": "Total",
         "NoRules": "No rules are set for this website.",
         "CampaignVisits": "Campaign visits in this period: %1$s.",
-        "FixHint": "To fix the cause, add a final URL suffix with campaign parameters in Google Ads and in Microsoft Advertising (Bing Ads), for example mtm_campaign, mtm_source and mtm_medium. Clicks then carry real campaign names and these rows shrink.",
+        "FixHint": "To fix the cause, add a final URL suffix with campaign parameters in Google Ads and in Microsoft Advertising (Bing Ads), for example mtm_campaign, with Marketing Campaigns Reporting also mtm_source and mtm_medium. Clicks then carry real campaign names and these rows shrink.",
         "CheckNamesHint": "Then check the campaign names, for example with the plugin",
         "WarningNotEnabled": "The plugin is not enabled for this website (Administration > Websites > Manage, edit the website).",
         "WarningNoRules": "No rules are set. The plugin changes nothing.",
-        "WarningMasking": "Matomo masks campaign values for this website. This Matomo version cannot accept consent per request, so the plugin adds nothing here.",
+        "WarningMasking": "Matomo masks campaign values for this website and accepts no consent per request here (Matomo before 6.1, or consent-aware analytics is off), so the plugin adds nothing.",
         "WarningMaskingConsent": "Matomo masks campaign values for this website. The plugin only adds campaign parameters to requests with consent that Matomo accepts.",
+        "WarningConsentAware": "This website measures consent-aware analytics. The plugin only adds campaign parameters to requests with consent that Matomo accepts, because the tracking code may withhold campaign parameters until consent.",
         "WarningClickIdKept": "Matomo does not remove these click IDs from stored page URLs: %1$s. Add them to url_query_parameter_to_exclude_from_url or to the excluded parameters of the website.",
         "WarningNoMcr": "Marketing Campaigns Reporting is not active. Matomo stores campaign name and keyword, but no source and no medium.",
-        "WarningDisableCampaignParameters": "If your tracking code calls disableCampaignParameters(), do not enable the plugin: the server cannot see that call."
+        "WarningDisableCampaignParameters": "If your tracking code calls disableCampaignParameters() or setIgnoreCampaignsForReferrers(), do not enable the plugin: the server cannot see these calls."
     }
 }

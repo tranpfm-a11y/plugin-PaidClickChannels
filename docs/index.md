@@ -1,16 +1,16 @@
 # PaidClickChannels documentation
 
-> **Beta.** Tested in Docker on Matomo 5.14.3 and 6.0.0, with and without Marketing Campaigns Reporting (30 end-to-end checks per version, 102 PHPUnit tests). Not yet tested with a real ad click on a live landing page, with Matomo 6.1 (beta) consent-aware analytics, with MySQL, Matomo Cloud or Matomo for WordPress. Please report problems as a [GitHub issue](https://github.com/tranpfm-a11y/plugin-PaidClickChannels/issues).
+> **Beta.** Tested in Docker on Matomo 5.14.3 and 6.0.0, with and without Marketing Campaigns Reporting (34 end-to-end checks per version, 120 PHPUnit tests). Not yet tested with a real ad click on a live landing page, with Matomo 6.1 (beta) consent-aware analytics, with MySQL, Matomo Cloud or Matomo for WordPress. Please report problems as a [GitHub issue](https://github.com/tranpfm-a11y/plugin-PaidClickChannels/issues).
 
 PaidClickChannels counts ad clicks that arrive with a click ID but without campaign parameters as campaigns instead of search engine or direct visits. A report shows how many visits this concerns, so you can add the missing campaign parameters in the ad accounts.
 
 ## The problem
 
-Google Ads and Microsoft Advertising (Bing Ads) add a click ID to the landing page URL: `gclid`, `wbraid` or `gbraid` for Google Ads, `msclkid` for Microsoft Advertising (Bing Ads). Matomo removes these parameters from stored page URLs (`url_query_parameter_to_exclude_from_url` in `config/global.ini.php`), but it does not use them to detect a paid click. According to Matomo's FAQ [How to Track Google Ads Campaigns with Matomo](https://matomo.org/faq/general/how-to-track-google-ads-campaigns-with-matomo/), such clicks end up as organic traffic from Google unless the ad URLs carry campaign parameters. A click with `msclkid` and no referrer even ends up as a direct visit.
+With auto-tagging switched on, Google Ads and Microsoft Advertising (Bing Ads) add a click ID to the landing page URL: `gclid`, `wbraid` or `gbraid` for Google Ads, `msclkid` for Microsoft Advertising (Bing Ads) ([Google Ads API: Map ValueTrack parameters to report fields](https://developers.google.com/google-ads/api/docs/reporting/valuetrack-mapping), [Microsoft Advertising: AccountProperty, MSCLKIDAutoTaggingEnabled](https://learn.microsoft.com/en-us/advertising/campaign-management-service/accountproperty?view=bingads-13)). Without auto-tagging there is no click ID, and the plugin cannot help. Matomo removes these parameters from stored page URLs (`url_query_parameter_to_exclude_from_url` in `config/global.ini.php`), but it does not use them to detect a paid click. According to Matomo's FAQ [How to Track Google Ads Campaigns with Matomo](https://matomo.org/faq/general/how-to-track-google-ads-campaigns-with-matomo/), such clicks end up as organic traffic from Google unless the ad URLs carry campaign parameters. A click with `msclkid` and no referrer even ends up as a direct visit.
 
 ## What the plugin does
 
-For a website where it is enabled, the plugin looks at the page URL of every tracking request before Matomo processes it. If the URL carries a click ID of the rules but no campaign parameter, the plugin appends campaign parameters to the URL. Example without Marketing Campaigns Reporting:
+For a website where it is enabled, the plugin looks at the page URL of every tracking request before Matomo processes it, the way Matomo itself reads it. If the URL carries a click ID of the rules but no campaign parameter, the plugin appends campaign parameters to the URL. Example without Marketing Campaigns Reporting:
 
 ```text
 https://www.example.com/offer?gclid=TEST-ABC123#prices
@@ -24,30 +24,32 @@ From there on everything is Matomo's own logic: the campaign report, the visits 
 The plugin
 
 - stores no click IDs: it only checks whether one is present, and the keyword is the name of the parameter, never its value
-- never overrides real campaign parameters: if the URL carries any campaign parameter that Matomo core, its JavaScript tracker or Marketing Campaigns Reporting reads (for example `utm_campaign`, `utm_source`, `utm_content`, `mtm_campaign`, `mtm_cid`, `pk_campaign`), in the query or in the fragment, in any case, the plugin changes nothing. The same applies to `ignore_referrer=1` and to a campaign name sent as a tracking parameter
-- changes only requests whose URL carries a click ID: further page views of the visit stay as they are, and a reload of the landing page gets exactly the same campaign values, so no second visit starts
+- never overrides real campaign parameters: if the URL carries any campaign parameter that Matomo core, its JavaScript tracker or Marketing Campaigns Reporting reads (for example `utm_campaign`, `utm_source`, `utm_content`, `mtm_campaign`, `mtm_cid`, `pk_campaign`), in the query or in the fragment, in any case, the plugin changes nothing. It checks the URL as Matomo reads it: HTML entities such as `&amp;` decoded, line breaks and null bytes removed, matrix parameters (`;name=value` before the `?`) read as query parameters, the URL cut to `[Tracker] page_maximum_length`. The same applies to `ignore_referrer=1` when it reaches the server and to a campaign name sent as a tracking parameter
+- changes only requests whose URL carries a click ID and whose referrer is not a page of the same website. A click ID that the website passes on through internal links (for example for form fields) changes nothing, so the visit keeps its campaign and its conversions. A reload of the landing page and events on it get exactly the same campaign values, so no second visit starts
+- keeps a change only if Matomo reads the completed URL as its former reading plus the appended parameters. If the parameters would not fit within `[Tracker] page_maximum_length` (1024 characters by default; for a `gclid` the default rules append 78 characters, with Marketing Campaigns Reporting 111), or if an HTML entity or a matrix parameter would change how Matomo reads the completed URL, the request stays as it was
 - changes no existing data, adds no database tables, archives or log columns and makes no outbound requests
 
 ## Requirements
 
 - Matomo On-Premise 5.x or 6.x. The plugin version for Matomo 6 needs PHP 8.1 or later, the version for Matomo 5 PHP 7.2.5 or later (as Matomo itself). Tested on Matomo 5.14.3 and 6.0.0 with PHP 8.4.
+- Auto-tagging switched on in Google Ads and in Microsoft Advertising (Bing Ads), so that landing page URLs carry a click ID.
 - Installing requires Super User access, enabling it for a website requires Admin access to that website.
 - Optional: [Marketing Campaigns Reporting](https://plugins.matomo.org/MarketingCampaignsReporting) for source and medium. Without it Matomo has no fields for them; the plugin then appends only campaign name and keyword, because Matomo core would keep `mtm_source` and `mtm_medium` in stored page URLs.
 - Matomo Cloud: Matomo describes uploading plugin ZIP files for On-Premise only. PaidClickChannels is not tested with Matomo Cloud or Matomo for WordPress.
 
 ## Step 1: Install the plugin
 
-1. Download the version for your Matomo: Matomo 6 needs a tag or branch that starts with `6.` (branch `6.x-dev`), Matomo 5 one that starts with `5.` (branch `5.x-dev`). Once Matomo has approved PaidClickChannels for the Marketplace, you can also install it under **Administration > Platform > Marketplace**.
-2. As a Super User, open **Administration > Plugins > Manage Plugins** and click **upload a plugin in .zip format**. Choose the ZIP, confirm your password and click **Upload ZIP file**. Uploading works only if `enable_plugin_upload = 1` is set in the `[General]` section of `config/config.ini.php`; set the value back to `0` after the installation. For a manual installation, copy the folder to `plugins/PaidClickChannels` (the folder must be named `PaidClickChannels`).
+1. Download the version for your Matomo from GitHub: Matomo 6 needs a tag that starts with `6.` (for example `6.0.0`), Matomo 5 a tag that starts with `5.` (for example `5.0.0`). Take the ZIP of the newest matching tag under [Tags](https://github.com/tranpfm-a11y/plugin-PaidClickChannels/tags), or use **Code > Download ZIP** on branch `6.x-dev` or `5.x-dev`. Once Matomo has approved PaidClickChannels for the Marketplace, you can also install it under **Administration > Platform > Marketplace**.
+2. As a Super User, open **Administration > Plugins > Manage Plugins** and click **upload a plugin in .zip format** in the introduction. Choose the ZIP, confirm your password and click **Upload ZIP file**. Uploading works only if `enable_plugin_upload = 1` is set in the `[General]` section of `config/config.ini.php`. Matomo warns that anyone who gains Super User access can then run PHP code through a plugin, so set the value back to `0` after the installation. For a manual installation, unpack the ZIP and copy its folder to `plugins/PaidClickChannels` (the folder must be named `PaidClickChannels`).
 3. Activate **PaidClickChannels**. Nothing changes yet: the plugin is off for every website until you enable it.
 
 ## Step 2: Enable it for a website
 
 1. Open **Administration > Websites > Manage** and edit the website.
 2. In the section of PaidClickChannels, tick **Count paid clicks without campaign parameters as campaigns**.
-3. Keep or adapt the rules (step 3) and save. The change applies to new tracking requests right away; reports for periods before that stay as they are.
+3. Keep or adapt the rules (step 3) and save. The change applies to every tracking request Matomo processes from then on; visits recorded before stay as they are. Server logs imported later and tracking requests sent later with a past time (`cdt`) are processed with the setting in effect at that moment, so reports for earlier periods can change as well.
 
-Do not enable the plugin if the tracking code of the website calls `disableCampaignParameters()` (JavaScript tracker, available as of Matomo 5.1). That call removes campaign parameters in the browser, but click IDs stay in the URL, and the server cannot see the call. The plugin would then count such clicks as campaigns, which the website wants to avoid.
+Do not enable the plugin if the tracking code of the website calls `disableCampaignParameters()` (JavaScript tracker, available as of Matomo 5.1) or `setIgnoreCampaignsForReferrers()` (as of Matomo 5.4). The first removes campaign parameters in the browser, the second does so for visits from the referrers it lists. Click IDs stay in the URL in both cases, and the server cannot see these calls. The plugin would then count such clicks as campaigns, which the website wants to avoid. The tracker's own default list for `setIgnoreCampaignsForReferrers()` (ChatGPT) needs no attention: Matomo counts AI assistants as referrers before any campaign.
 
 ## Step 3: Rules
 
@@ -69,20 +71,20 @@ msclkid | bing | cpc | (microsoft-ads without campaign parameters)
 - The first rule whose click ID is in the page URL with a usable value applies. A usable value has 1 to 512 visible ASCII characters without spaces.
 - The campaign keyword is always the name of the click ID (`gclid`), never its value.
 - Source and medium are only stored with Marketing Campaigns Reporting.
-- When you save, the plugin trims all fields and stores them in lower case (Matomo stores campaign names in lower case anyway). It checks: at most 20 rules, exactly four fields per rule, click IDs with 2 to 40 lower-case letters, digits or underscores starting with a letter, no click ID twice, no campaign parameter as click ID, source and medium with 1 to 50 lower-case letters, digits, `.`, `_` or `-`, campaign names with 1 to 200 characters without control characters, `,` or `;`. Error messages name the line.
-- You can rename the collective campaigns, for example to `(google-ads ohne kampagnenparameter)` for German reports, or add rules for further click IDs that your ad platforms document. The plugin does not preset `fbclid`: no source used for this plugin shows that a click with `fbclid` was paid.
+- When you save, the plugin trims all fields and stores them in lower case (Matomo stores campaign names in lower case anyway). It checks: at most 20 rules, exactly four fields per rule, click IDs with 2 to 40 lower-case letters, digits or underscores starting with a letter, no click ID twice, no campaign parameter as click ID, source and medium with 1 to 50 lower-case letters, digits, `.`, `_` or `-`, campaign names that are not empty, have at most 200 characters once URL-encoded (a space or bracket counts 3, an umlaut 6; the default names have 50 and 53) and contain no control characters, `,` or `;`. Error messages name the line. The length limit keeps the appended parameters short, because Matomo cuts long page URLs.
+- You can rename the collective campaigns, for example to `(google-ads ohne kampagnenparameter)` for German reports, or add rules for further click IDs that your ad platforms document. For a further click ID, make sure Matomo removes it from page URLs (see "Click IDs" below). The plugin does not preset `fbclid`: no source used for this plugin shows that a click with `fbclid` was paid.
 
 ## Step 4: Read the numbers
 
-- **Acquisition > Campaigns** (Matomo core) or the reports of Marketing Campaigns Reporting (campaign names, source and medium such as `google - cpc`) list the collective campaigns like any other campaign. **Goals > Campaigns** shows their conversions.
+- **Acquisition > Campaigns** (Matomo core) or the reports of Marketing Campaigns Reporting (campaign names, source and medium such as `google - cpc`) list the collective campaigns like any other campaign. Their conversions appear under **Goals > Overview** in the section "Conversions overview by type of visit", in the campaign report.
 - **Acquisition > Paid clicks without campaign parameters** (also available as dashboard widget) shows, for the selected period and segment, per collective campaign and per click ID: visits, share of all campaign visits, conversions and revenue. For ecommerce websites conversions and revenue are orders and order revenue, otherwise goal conversions and goal revenue. Below the table you find the status hints of the website.
-- The numbers start when you enable the plugin. Older visits are not recalculated.
+- The numbers start when you enable the plugin. Older visits are not recalculated; for server logs imported later see step 2.
 
 ## Step 5: Fix the cause
 
 The collective campaigns are a safety net. Better data comes from campaign parameters in the ads:
 
-- Google Ads: enter a final URL suffix with campaign parameters (for example `mtm_campaign=...&mtm_source=google&mtm_medium=cpc`). Google's API reference describes the field as a suffix used to append query parameters to landing pages ([campaign.final_url_suffix](https://developers.google.com/google-ads/api/fields/v26/campaign)).
+- Google Ads: enter a final URL suffix with campaign parameters, for example `mtm_campaign=...`, with Marketing Campaigns Reporting also `&mtm_source=google&mtm_medium=cpc` (without it, Matomo would keep `mtm_source` and `mtm_medium` in stored page URLs). Google's API reference describes the field as a "Suffix used to append query parameters to landing pages that are served with parallel tracking" ([campaign.final_url_suffix](https://developers.google.com/google-ads/api/fields/v26/campaign)).
 - Microsoft Advertising (Bing Ads): enter a final URL suffix, which Microsoft describes as tracking parameters appended to the end of the landing page URL ([Campaign, FinalUrlSuffix](https://learn.microsoft.com/en-us/advertising/campaign-management-service/campaign?view=bingads-13)).
 - Matomo's Campaign URL Builder (**Acquisition > Campaign URL Builder**, see [Matomo's FAQ](https://matomo.org/faq/general/how-to-track-google-ads-campaigns-with-matomo/)) creates such URLs.
 - Then check the campaign names with [Campaign Name Check](https://github.com/tranpfm-a11y/plugin-CampaignNameCheck). It reports the collective names of PaidClickChannels as well: there the parameters are missing on purpose.
@@ -90,8 +92,9 @@ The collective campaigns are a safety net. Better data comes from campaign param
 
 ## Consent, masking and privacy
 
-- **Masking (CNIL policy):** if Matomo masks campaign values for a website (setting "Campaign Parameter Masking", required by the CNIL policy), the plugin adds campaign parameters only when Matomo accepts the visitor's consent for the request. Matomo 6.1 (beta) offers this with consent-aware analytics (`Request::hasConsent()`). Matomo 5 and 6.0 cannot tell, so the plugin adds nothing there. Matomo's CNIL FAQ excludes the measurement of advertising campaign performance from the consent exemption; whether the mere presence of an ad click ID may be evaluated without consent is a legal question that this documentation does not answer.
-- **`disableCampaignParameters()`:** see step 2. Only enabling the plugin per website protects against it.
+- **Masking (CNIL policy):** if Matomo masks campaign values for a website (setting "Campaign Parameter Masking Enabled", required by the CNIL policy), the plugin adds campaign parameters only when Matomo accepts the visitor's consent for the request. Only Matomo 6.1, still in beta, can do this: consent-aware analytics must be switched on (it is off by default), and the tracking code must report consent (`setConsentGiven()` or `rememberConsentGiven()` together with `requireConsentForRestrictedData()` send `consent=1`). With forced cookieless tracking Matomo accepts no consent. This was not tested with the plugin yet. Matomo 5 and 6.0 cannot tell, so the plugin adds nothing there. Matomo's CNIL FAQ excludes the measurement of advertising campaign performance from the consent exemption; whether the mere presence of an ad click ID may be evaluated without consent is a legal question that this documentation does not answer.
+- **Consent-aware analytics without masking (Matomo 6.1):** on a website that measures consent-aware analytics, the tracking code may withhold campaign parameters until consent (`disableCampaignParameters()` together with `requireConsentForRestrictedData()`). The server cannot see that, so the plugin waits for consent there as well and adds campaign parameters only to requests with consent that Matomo accepts. If the visitor consents on the landing page, Matomo completes the campaign of the visit itself. This was not tested with the plugin yet.
+- **`disableCampaignParameters()` and `setIgnoreCampaignsForReferrers()`:** see step 2. Only enabling the plugin per website protects against them.
 - **Click IDs:** the plugin reads only whether a click ID is present and stores nothing of it. Whether Matomo keeps click IDs in stored page URLs is governed by `url_query_parameter_to_exclude_from_url` and the excluded parameters of the website. The defaults remove `gclid`, `msclkid`, `wbraid` and `gbraid`. If a rule uses a click ID that is not excluded, the status hints warn about it.
 - **No outbound requests, no cookies, no tracking code changes.**
 
@@ -100,6 +103,10 @@ The collective campaigns are a safety net. Better data comes from campaign param
 - **Conversions in later visits** follow Matomo's attribution cookie. On a landing page with only a click ID the JavaScript tracker remembers the referrer, not a campaign, so conversions in later visits stay with the search engine. Only conversions in the same visit go to the collective campaign. Numbers can therefore differ from Google Ads and Microsoft Advertising (Bing Ads).
 - **Fuzzy attribution:** links with a click ID that are shared and opened again count as ad clicks; `msclkid` from partner networks gets the source `bing`; display, video and Performance Max clicks get the medium `cpc`; the collective campaign combines all campaigns without parameters.
 - **Raw URL:** goals with a URL condition and plugins that read the raw page URL see the appended parameters (a goal "URL contains mtm_campaign" is triggered, tested).
+- **Internal page changes:** a request whose referrer is a page of the same website (the host of the page URL or of one of the website's URLs) stays unchanged, even with a click ID. If a landing page forwards in the browser (JavaScript redirect) before the tracking code runs, the first tracked request already has the own website as referrer; Matomo then records a direct visit, as without the plugin.
+- **Long URLs:** Matomo cuts page URLs to `[Tracker] page_maximum_length` (1024 characters by default) before it reads campaigns. Where the appended parameters would not fit, the plugin changes nothing: with the default rules for a `gclid` URL from 947 characters on, with Marketing Campaigns Reporting from 914 (tested), for an `msclkid` URL a few characters earlier.
+- **URLs that Matomo reads differently than sent:** if a numeric HTML entity such as `&#038;` stands before the click ID, or a matrix parameter changes how Matomo splits the URL, appending the parameters could make Matomo read the URL differently. The plugin then changes nothing (tested).
+- **`ignore_referrer=1`** only reaches the server through the HTTP Tracking API, image tracking and log import. The JavaScript tracker removes the parameter from the URL and leaves out the referrer before sending, so with the JavaScript tracker such a click with a click ID counts as a collective campaign (without the plugin as a direct visit).
 - **Campaign parameters in a hash route** such as `#/offer?utm_campaign=x` stop the plugin, although Matomo core does not read campaign parameters at that position. The visit then stays a search engine visit, as without the plugin.
 - **Websites that keep URL fragments:** a click ID inside a hash route (`#/landing?gclid=...`) is kept in the stored URL by Matomo itself, with or without the plugin. The plugin adds nothing there: for a URL without query parameters it appends the campaign parameters to the fragment, where Matomo removes them again.
 - **Matomo 6.1 is in beta.** Consent handling was not tested yet.
@@ -113,12 +120,13 @@ The collective campaigns are a safety net. Better data comes from campaign param
 | --- | --- |
 | Not enabled | The website setting is off. |
 | No rules | The rules are empty, the plugin changes nothing. |
-| Masking | Matomo masks campaign values for the website. Without consent that Matomo accepts the plugin adds nothing (always so before Matomo 6.1). |
+| Masking | Matomo masks campaign values for the website. Without consent that Matomo accepts the plugin adds nothing (always so before Matomo 6.1, and on Matomo 6.1 while consent-aware analytics is off). |
+| Consent-aware analytics | The website measures consent-aware analytics (Matomo 6.1) without masking. The plugin adds campaign parameters only to requests with consent that Matomo accepts. |
 | Click ID kept in URLs | A click ID of the rules is not in `url_query_parameter_to_exclude_from_url` or the excluded parameters of the website. Matomo would store it in page URLs. Add it there. |
 | No Marketing Campaigns Reporting | Matomo stores campaign name and keyword, but no source and medium. |
-| `disableCampaignParameters()` | Fixed reminder, see step 2. |
+| `disableCampaignParameters()` | Fixed reminder about `disableCampaignParameters()` and `setIgnoreCampaignsForReferrers()`, see step 2. |
 
-No collective campaign appears although ads run without parameters? Check that the website setting is on, that the landing page URL really carries the click ID (some redirects drop it), that no campaign parameter is present, and that the tracking code does not remove the click ID with `setExcludedQueryParams`. With tracker debugging on, Matomo's debug output shows a line from PaidClickChannels for each request with a click ID on an enabled website; it never contains the click ID value.
+No collective campaign appears although ads run without parameters? Check that the website setting is on, that auto-tagging is switched on in the ad account, that the landing page URL really carries the click ID (some redirects drop it), that no campaign parameter is present, and that the tracking code does not remove the click ID with `setExcludedQueryParams`. Very long landing page URLs and a first tracked request with the own website as referrer also leave the request unchanged (see "Limitations"). With tracker debugging on, Matomo's debug output shows a line from PaidClickChannels for each request with a click ID on an enabled website; it never contains the click ID value.
 
 ## API reference
 
@@ -127,9 +135,9 @@ No collective campaign appears although ads run without parameters? Check that t
 | `PaidClickChannels.getSummary` | `idSite, period, date`, optional `segment` | View |
 | `PaidClickChannels.getStatus` | `idSite` | View |
 
-`getSummary` reads `Referrers.getCampaigns`, also when Marketing Campaigns Reporting is active, and returns `enabled`, `campaignVisits` (all campaign visits of the period), `currency`, `rows` (per collective campaign: `campaignName`, `platform`, `visits`, `share`, `conversions`, `revenue` and `clickIds` with the same values per click ID) and `total`. Use `day`, `week`, `month` or `year` with one date, or `period=range` with two dates, `lastN` or `previousN`.
+`getSummary` reads `Referrers.getCampaigns` (and the keywords of the collective campaigns only), also when Marketing Campaigns Reporting is active, and returns `enabled`, `campaignVisits` (all campaign visits of the period), `currency`, `rows` (per collective campaign: `campaignName`, `platform`, `visits`, `share`, `conversions`, `revenue` and `clickIds` with the same values per click ID) and `total`. Use `day`, `week`, `month` or `year` with one date, or `period=range` with two dates, `lastN` or `previousN`.
 
-`getStatus` returns `enabled`, `rules`, `mcrActive`, `maskingActive`, `consentAware` (`null` before Matomo 6.1), `clickIdsKeptInUrls` and `warnings` (`code` and `message`).
+`getStatus` returns `enabled`, `rules`, `mcrActive`, `maskingActive`, `consentAware` (whether the website measures consent-aware analytics as Matomo 6.1 decides it: switched on and cookieless tracking not forced; `null` before Matomo 6.1), `clickIdsKeptInUrls` and `warnings` (`code` and `message`; codes `notEnabled`, `noRules`, `masking`, `consentAware`, `clickIdKeptInUrls`, `noMarketingCampaignsReporting`, `disableCampaignParameters`).
 
 ## Uninstall
 
