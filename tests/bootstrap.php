@@ -6,7 +6,7 @@
  * Autoloader for the unit tests outside Matomo: the classes in Model/ need no Matomo installation.
  *
  * @link https://nam-tran.de/matomo-experte/
- * @license http://www.gnu.org/licenses/gpl-3.0.html GPL v3 or later
+ * @license https://www.gnu.org/licenses/gpl-3.0.html GPL-3.0-or-later
  */
 
 spl_autoload_register(function ($class) {

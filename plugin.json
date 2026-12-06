@@ -2,7 +2,7 @@
     "name": "PaidClickChannels",
     "description": "Beta: Groups Google and Microsoft ad clicks missing campaign tags. The plugin stores no click IDs. Matomo may retain IDs in hash routes or fragments.",
     "version": "5.0.0",
-    "license": "GPL-3.0+",
+    "license": "GPL-3.0-or-later",
     "homepage": "https://nam-tran.de/matomo-experte/",
     "authors": [
         {

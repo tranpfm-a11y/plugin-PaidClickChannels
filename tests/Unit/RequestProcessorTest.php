@@ -1,5 +1,12 @@
 <?php
 
+/**
+ * PaidClickChannels - Matomo plugin
+ *
+ * @link https://nam-tran.de/matomo-experte/
+ * @license https://www.gnu.org/licenses/gpl-3.0.html GPL-3.0-or-later
+ */
+
 namespace Piwik\Plugins\PaidClickChannels\tests\Unit;
 
 use PHPUnit\Framework\Attributes\PreserveGlobalState;
