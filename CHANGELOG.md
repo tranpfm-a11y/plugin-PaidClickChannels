@@ -1,5 +1,9 @@
 # Changelog
 
+## 6.0.1 (beta)
+
+- Added a contact e-mail address to the plugin metadata.
+
 ## 6.0.0 / 5.0.0 (beta)
 
 - First public beta. 6.0.0 is for Matomo 6, 5.0.0 for Matomo 5, same code.

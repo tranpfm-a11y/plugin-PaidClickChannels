@@ -1,12 +1,13 @@
 {
     "name": "PaidClickChannels",
     "description": "Beta: Groups Google and Microsoft ad clicks missing campaign tags. The plugin stores no click IDs. Matomo may retain IDs in hash routes or fragments.",
-    "version": "6.0.0",
+    "version": "6.0.1",
     "license": "GPL-3.0+",
     "homepage": "https://nam-tran.de/matomo-experte/",
     "authors": [
         {
             "name": "Nam Tran",
+            "email": "frag@nam-tran.de",
             "homepage": "https://nam-tran.de/matomo-experte/"
         }
     ],
@@ -26,6 +27,7 @@
     "category": "insights",
     "wordpress-compatible": false,
     "support": {
+        "email": "frag@nam-tran.de",
         "issues": "https://github.com/tranpfm-a11y/plugin-PaidClickChannels/issues",
         "source": "https://github.com/tranpfm-a11y/plugin-PaidClickChannels"
     },
