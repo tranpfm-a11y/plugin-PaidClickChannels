@@ -74,3 +74,11 @@ Developed by Nam Tran, https://nam-tran.de/matomo-experte/
 ## License
 
 GPL-3.0-or-later. [Full license text](LICENSE)
+
+## Author
+
+Nam Tran, freelance Google Ads and tracking consultant in Munich, Germany.
+
+- Website: [nam-tran.de](https://nam-tran.de/)
+- Matomo setup, campaign tracking and audits (in German): [Matomo consulting](https://nam-tran.de/matomo-experte/)
+- Questions about the plugin: [GitHub issues](https://github.com/tranpfm-a11y/plugin-PaidClickChannels/issues)
