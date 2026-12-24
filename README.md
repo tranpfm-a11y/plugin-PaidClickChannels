@@ -12,7 +12,7 @@ When an ad landing page carries only a click ID, Matomo can count a paid click f
 
 ## Installation
 
-1. Choose **5.0.0** for Matomo 5 or **6.0.0** for Matomo 6. Once the plugin is listed, a Super User can install it from **Administration > Platform > Marketplace**.
+1. As a Super User, install the plugin from **Administration > Platform > Marketplace** ([Marketplace page](https://plugins.matomo.org/PaidClickChannels)). For a manual installation, choose the newest version that starts with **5.** for Matomo 5 or **6.** for Matomo 6.
 2. For a manual installation, extract the matching `PaidClickChannels-<version>.zip` from the matching [GitHub release](https://github.com/tranpfm-a11y/plugin-PaidClickChannels/releases) into Matomo's `plugins/` directory. The manifest should be at `plugins/PaidClickChannels/plugin.json`.
 3. Activate **PaidClickChannels** under **Administration > Plugins > Manage Plugins**. The installation guide also covers uploading the ZIP through Matomo. [Installation guide](docs/index.md)
 
