@@ -39,7 +39,7 @@ The plugin
 
 ## Step 1: Install the plugin
 
-1. Download the version for your Matomo from GitHub: Matomo 6 needs a tag that starts with `6.` (for example `6.0.0`), Matomo 5 a tag that starts with `5.` (for example `5.0.0`). Under the matching release, download the attached `PaidClickChannels-<version>.zip`. It contains the directory expected by Matomo. [GitHub releases](https://github.com/tranpfm-a11y/plugin-PaidClickChannels/releases) Once Matomo has approved PaidClickChannels for the Marketplace, you can also install it under **Administration > Platform > Marketplace**.
+1. Install **Paid Click Channels** in Matomo under **Administration > Platform > Marketplace** ([Marketplace page](https://plugins.matomo.org/PaidClickChannels)). Or download the version for your Matomo from GitHub: Matomo 6 needs a tag that starts with `6.` (for example `6.0.0`), Matomo 5 a tag that starts with `5.` (for example `5.0.0`). Under the matching release, download the attached `PaidClickChannels-<version>.zip`. It contains the directory expected by Matomo. [GitHub releases](https://github.com/tranpfm-a11y/plugin-PaidClickChannels/releases)
 2. As a Super User, open **Administration > Plugins > Manage Plugins** and click **upload a plugin in .zip format** in the introduction. Choose the ZIP, confirm your password and click **Upload ZIP file**. Uploading works only if `enable_plugin_upload = 1` is set in the `[General]` section of `config/config.ini.php`. Matomo warns that anyone who gains Super User access can then run PHP code through a plugin, so set the value back to `0` after the installation. For a manual installation, unpack the ZIP and copy its folder to `plugins/PaidClickChannels` (the folder must be named `PaidClickChannels`).
 3. Activate **PaidClickChannels**. Nothing changes yet: the plugin is off for every website until you enable it.
 
@@ -91,6 +91,7 @@ The collective campaigns are a safety net. Better data comes from campaign param
 - Matomo's Campaign URL Builder (**Acquisition > Campaign URL Builder**, see [Matomo's FAQ](https://matomo.org/faq/general/how-to-track-google-ads-campaigns-with-matomo/)) creates such URLs.
 - Then check the campaign names with [Campaign Name Check](https://github.com/tranpfm-a11y/plugin-CampaignNameCheck). It reports the collective names of PaidClickChannels as well, and that is intended: these visits arrived without campaign parameters.
 - To compare ad spend, ROAS and CPA per campaign, see [CampaignCosts](https://github.com/tranpfm-a11y/plugin-CampaignCosts). The collective campaigns have no cost records there and appear as Matomo campaigns without costs.
+- Tagging Google Ads campaigns for Matomo is explained step by step in [this guide (in German)](https://nam-tran.de/artikel/matomo-google-ads/#wie-machst-du-google-ads-kampagnen-in-matomo-sichtbar).
 
 ## Consent, masking and privacy
 

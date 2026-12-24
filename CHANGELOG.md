@@ -1,5 +1,9 @@
 # Changelog
 
+## 6.0.2 (beta)
+
+- Documentation: installation through the Marketplace, link to further reading. No functional changes.
+
 ## 6.0.1 (beta)
 
 - Added a contact e-mail address to the plugin metadata.
